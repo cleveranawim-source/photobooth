@@ -352,6 +352,16 @@ async def filter_on_result(page, out, checks):
     await page.wait_for_selector(".dress-sheet", timeout=5000)
     chips = [t.strip() for t in await page.locator(".dress-sheet .filter-chip").all_inner_texts()]
     checks.expect(chips == DEFAULT_FILTER_NAMES, f"완성 화면 시트에 필터 칩이 없거나 다름: {chips}")
+    # 시트 높이가 모자라면 옆으로 넘기는 프레임 줄(최소 높이 0)이 가장 먼저 눌립니다 — 가로 iPad 에서 칩이
+    # 글자 높이도 안 되게 납작해진 적이 있습니다. 손가락으로 누를 높이(44px 안팎)를 지켜야 합니다.
+    await page.wait_for_timeout(300)
+    heights = await page.evaluate(
+        "() => [...document.querySelectorAll('.dress-sheet .frame-chip')].slice(0, 4).map((el) => el.getBoundingClientRect().height)"
+    )
+    checks.expect(
+        len(heights) > 0 and min(heights) >= 40,
+        f"꾸미기 시트의 프레임 칩이 눌려 납작함: 높이 {[round(h) for h in heights]}",
+    )
     src_before = await page.locator(".composite").get_attribute("src")
     await page.click(".dress-sheet .filter-chip:has-text('흑백')")
     await page.wait_for_function(
