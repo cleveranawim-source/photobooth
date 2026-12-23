@@ -11,6 +11,13 @@ type Props = {
   layouts: Layout[];
   frames: Frame[];
   frameKey: string;
+  /**
+   * 지금 프레임이 문구가 박힌 프레임(로고·고정 문구)이면 그 이름, 아니면 null.
+   * 그런 프레임은 "사진 아래 문구"를 찍지 않으므로 입력칸 대신 안내를 보여 줍니다.
+   */
+  fixedText: string | null;
+  /** 필터 칩 썸네일로 쓸, 방금 찍은 사진 한 장(보정 전). 없으면 그린 얼굴로 보입니다. */
+  filterPhoto: string | null;
   /** 완성 화면에서 바꿀 수 있는 필터. 비어 있으면(샘플) 필터 줄을 숨깁니다. */
   filters: FilterDef[];
   filterKey: string;
@@ -43,6 +50,8 @@ export function ResultScreen({
   layouts,
   frames,
   frameKey,
+  fixedText,
+  filterPhoto,
   filters,
   filterKey,
   caption,
@@ -180,7 +189,7 @@ export function ResultScreen({
           {filters.length > 0 && (
             <>
               <h3>필터</h3>
-              <FilterChips filters={filters} value={filterKey} onChange={onFilter} />
+              <FilterChips filters={filters} value={filterKey} onChange={onFilter} photo={filterPhoto} />
             </>
           )}
 
@@ -219,14 +228,21 @@ export function ResultScreen({
             </div>
             <div className="sheet-caption">
               <h3>사진 아래 문구</h3>
-              <input
-                className="text-field"
-                value={caption}
-                maxLength={20}
-                onChange={(event) => onCaption(event.target.value)}
-                placeholder="오늘, 참 좋다"
-                aria-label="사진 아래 문구"
-              />
+              {fixedText ? (
+                // 적어도 인화물에 안 찍히는 칸을 보여 주면 "왜 안 바뀌지?" 하게 됩니다.
+                <p className="option-note fixed-text-note">
+                  「{fixedText}」 프레임은 문구가 정해져 있어요. 다른 프레임을 고르면 문구를 적을 수 있어요.
+                </p>
+              ) : (
+                <input
+                  className="text-field"
+                  value={caption}
+                  maxLength={20}
+                  onChange={(event) => onCaption(event.target.value)}
+                  placeholder="오늘, 참 좋다"
+                  aria-label="사진 아래 문구"
+                />
+              )}
             </div>
           </div>
         </div>

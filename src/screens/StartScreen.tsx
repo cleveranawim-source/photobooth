@@ -33,9 +33,10 @@ export function StartScreen({ title, tagline, samples, error, busy, onStart, onA
         onPointerLeave={holdEnd}
         onContextMenu={(event) => event.preventDefault()}
       >
-        {title}
+        {/* 이름을 비워 두면 길게 누를 자리가 사라져 관리자 화면에 못 들어갑니다 — 그때는 앱 이름을 둡니다. */}
+        {title.trim() || "4컷 사진"}
       </h1>
-      <p className="brand-tagline">{tagline}</p>
+      {tagline.trim() && <p className="brand-tagline">{tagline}</p>}
 
       <button className="primary-button start-button" onClick={onStart} disabled={busy}>
         <Icon name="camera" />

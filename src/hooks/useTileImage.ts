@@ -11,6 +11,12 @@ type Input = {
   title: string;
   tagline: string;
   caption: string;
+  /**
+   * 조각 그림이 화면에 쓰이는 동안만 true(촬영·바꾸기, 그리고 그 직전). 꺼지면 그림을 버립니다 —
+   * 완성 화면에서 문구를 한 글자 칠 때마다 보이지도 않는 조각을 원래 크기로 다시 합성하지 않고,
+   * 다음 손님에게 앞사람 사진이 든 조각이 잠깐 비치는 일도 없습니다.
+   */
+  enabled?: boolean;
 };
 
 /**
@@ -21,10 +27,14 @@ type Input = {
  * 바탕색(mat)으로 비워 둡니다. 입력이 바뀌면 다시 만들되, 새 그림이 올 때까지 이전 그림을
  * 유지해 깜빡임이 없습니다. 늦게 도착한 옛 결과는 버립니다.
  */
-export function useTileImage({ frame, layout, images, title, tagline, caption }: Input): string | null {
+export function useTileImage({ frame, layout, images, title, tagline, caption, enabled = true }: Input): string | null {
   const [src, setSrc] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!enabled) {
+      setSrc(null);
+      return;
+    }
     let cancelled = false;
     void composePrint({
       images,
@@ -45,7 +55,7 @@ export function useTileImage({ frame, layout, images, title, tagline, caption }:
     return () => {
       cancelled = true;
     };
-  }, [frame, layout, images, title, tagline, caption]);
+  }, [enabled, frame, layout, images, title, tagline, caption]);
 
   return src;
 }

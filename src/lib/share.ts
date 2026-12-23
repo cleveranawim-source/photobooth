@@ -1,4 +1,16 @@
-const today = () => new Date().toISOString().slice(0, 10);
+/**
+ * 파일 이름에 붙이는 날짜·시각(기기 현지 시각).
+ * toISOString() 은 UTC 라서, 한국에서 오전 9시 전에 저장하면 파일 이름의 날짜가 어제로 찍힙니다.
+ * 시·분까지 붙여 같은 날 여러 장을 저장해도 이름이 안 겹칩니다.
+ */
+const today = () => {
+  const now = new Date();
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return (
+    `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}` +
+    `-${pad(now.getHours())}${pad(now.getMinutes())}`
+  );
+};
 
 /** 홈 화면에 추가한 웹앱으로 실행 중인지 */
 export const isStandalone = () =>

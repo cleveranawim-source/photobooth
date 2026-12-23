@@ -208,6 +208,21 @@ export const previewFilterCss = (filter: FilterDef) => filter.previewCss ?? filt
 export const glowFilterCss = (filter: FilterDef) =>
   `${filter.css === "none" ? "" : filter.css} blur(10px) brightness(1.32)`.trim();
 
+// 알갱이만 뺀 같은 룩 — 영상과 작은 썸네일용입니다. 알갱이 크기는 인화 해상도 기준(px)이라
+// 작은 그림에 그대로 뿌리면 눈처럼 굵게 내려앉고, 움직이는 영상에선 매 장 같은 자리에 찍혀
+// 렌즈에 낀 먼지처럼 보입니다. 색·대비·비네트는 사진과 똑같습니다.
+// 룩마다 한 번만 만들어 두어야 룩업표도 한 번만 구워집니다(표는 계조 객체를 열쇠로 기억됩니다).
+const grainless = new WeakMap<FilterDef, FilterDef>();
+export function withoutGrain(filter: FilterDef): FilterDef {
+  if (!filter.film?.grain) return filter;
+  let look = grainless.get(filter);
+  if (!look) {
+    look = { ...filter, film: { ...filter.film, grain: 0 } };
+    grainless.set(filter, look);
+  }
+  return look;
+}
+
 export function bakePreviewLook(
   source: HTMLCanvasElement,
   filter: FilterDef,

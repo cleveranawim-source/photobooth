@@ -33,7 +33,9 @@ export type Decor =
   | "snow"
   | "starry"
   | "confetti"
-  | "chalk";
+  | "chalk"
+  | "seasons"
+  | "xmas";
 
 export type FontKey = "sans" | "serif" | "mono" | "hand";
 
@@ -72,12 +74,64 @@ export type Frame = {
    * 세로 스트립이면 머리 쪽입니다. 로고가 있을 때만 그립니다.
    */
   badge?: string;
+  /**
+   * 프레임 고르기 화면에서 카드에 붙는 짧은 꼬리표(예: "행사", "성탄"). 꼬리표가 있는 프레임은
+   * 목록 맨 앞에 옵니다 — 오늘 쓰려고 켜 둔 철·행사 프레임이 손님 눈에 먼저 들어오게.
+   * 로고가 있는 프레임은 따로 적지 않아도 "행사"가 붙습니다.
+   */
+  tag?: string;
+  /**
+   * 이 프레임에서만 **이름 자리에 대신 찍는 글**(예: "Merry Christmas").
+   * 관리자가 정한 이름(기본 "우리들의 순간")을 덮어쓸 뿐이라, 영문 문구와 손님이 적는
+   * 사진 아래 문구는 평소처럼 들어갑니다.
+   */
+  title?: string;
+  /**
+   * 프레임에 박아 넣는 문구(학급 기념·절기처럼 **문구가 주인공인 프레임**용).
+   * 지정하면 손님이 적는 "사진 아래 문구" 대신 이 글이 들어가고, 입력칸은 화면에서 감춰집니다.
+   * 날짜 도장은 그대로 찍힙니다.
+   */
+  lettering?: Lettering;
+};
+
+/**
+ * 프레임 고정 문구. 배열의 한 칸이 **끊어도 되는 덩어리**입니다 — 자리가 넓으면 한 줄로 잇고,
+ * 좁으면 덩어리마다 줄을 바꿉니다(낱말 중간에서는 절대 안 끊습니다).
+ * 문구를 바꾸려면 config/frames.ts 에서 이 값만 고치면 됩니다.
+ */
+export type Lettering = {
+  /**
+   * 먼저 읽히는 작은 줄(들머리) — 두 번째로 넓은 여백에 들어갑니다(세로 4컷이면 머리 쪽).
+   * 비워 두면 그 자리에는 평소처럼 관리자가 정한 이름·영문 문구가 찍힙니다.
+   */
+  lead?: string[];
+  /** 크게 쓰는 줄(주제) — 가장 넓은 여백에 들어갑니다(세로 4컷이면 발치). */
+  main: string[];
+  /** 들머리 글꼴. 기본은 손글씨. */
+  leadFont?: FontKey;
+  /** 주제 글꼴. 기본은 프레임의 titleFont. */
+  mainFont?: FontKey;
+  /**
+   * 주제 아래에 장식 한 줄(작은 그림들)을 둘 자리를 남길지 — 주제 글자 크기 대비 높이 배율.
+   * 자리가 모자라 글자가 눈에 띄게 작아질 때는 줄을 포기하고, 장식은 글자 양옆으로 갑니다.
+   */
+  ornament?: number;
 };
 
 export type LayoutCell = { x: number; y: number; w: number; h: number };
 
 /** 인화물 위 텍스트 한 줄. y 는 조각(tile) 좌표계, size 는 300dpi 기준 px. */
-export type TextSlot = { x: number; y: number; size: number; maxWidth?: number };
+export type TextSlot = {
+  x: number;
+  y: number;
+  size: number;
+  maxWidth?: number;
+  /**
+   * 글이 길 때 나눠 적어도 되는 줄 수(기본 1). 위아래로 여유가 있는 자리에만 2 를 줍니다 —
+   * 한 줄로 줄이면 깨알만 해지는 글을 낱말 사이에서 두 줄로 나눠 제 크기에 가깝게 찍습니다.
+   */
+  maxLines?: number;
+};
 
 export type Layout = {
   key: string;

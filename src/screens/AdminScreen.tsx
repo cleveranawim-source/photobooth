@@ -3,7 +3,7 @@ import type { CamEdge, Orientation, Settings } from "../types";
 import { FRAMES } from "../config/frames";
 import { FILTERS } from "../config/filters";
 import { LAYOUTS, findLayout, shotsNeeded } from "../config/layouts";
-import { DEFAULT_SETTINGS } from "../lib/settings";
+import { DEFAULT_SETTINGS, normalizeSettings } from "../lib/settings";
 import { Icon } from "../components/Icon";
 import { FrameSwatch } from "../components/Previews";
 import { useIdleReset } from "../hooks/useKiosk";
@@ -282,7 +282,10 @@ export function AdminScreen({ settings, onSave, onClose, onSample }: Props) {
 
       <section className="admin-group">
         <h3>손님에게 보여줄 프레임</h3>
-        <p className="admin-note">아무것도 고르지 않으면 전부 보여줍니다. 행사 로고 프레임은 손님 화면 맨 앞에 옵니다.</p>
+        <p className="admin-note">
+          아무것도 고르지 않으면 전부 보여줍니다. 행사·철 프레임(우리 반·성탄·행사 꼬리표)은 손님 화면 맨 앞에
+          옵니다. 철이 지난 프레임은 여기서 빼 두세요 — 하나라도 고르면 고른 것만 보입니다.
+        </p>
         <div className="chip-list">
           {FRAMES.map((frame) => (
             <button
@@ -377,7 +380,14 @@ export function AdminScreen({ settings, onSave, onClose, onSample }: Props) {
           className="primary-button"
           disabled={!/^\d{4}$/.test(draft.pin)}
           onClick={() => {
-            onSave({ ...draft, shootCount: Math.max(draft.shootCount, minShots) });
+            // 비워 둔 숫자 칸(0)·범위를 벗어난 값은 저장본을 읽을 때와 같은 규칙으로 다듬습니다.
+            // 다듬은 값을 칸에도 되돌려 보여 줘, 화면에 보이는 값과 실제로 쓰이는 값이 어긋나지 않게 합니다.
+            const clean = normalizeSettings({
+              ...draft,
+              shootCount: Math.max(draft.shootCount, minShots),
+            } as unknown as Record<string, unknown>);
+            setDraft(clean);
+            onSave(clean);
             setSaved(true);
           }}
         >

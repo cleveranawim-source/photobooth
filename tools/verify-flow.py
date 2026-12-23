@@ -12,6 +12,9 @@ dev 서버(`npm run dev`)가 떠 있어야 합니다. chromium 의 가짜 카메
   --exact 촬영 장수 = 칸 수 — 바꾸기 화면 없이 바로 완성
   --idle  모양 화면에서 자리를 뜨면 idleSeconds 뒤 시작으로, 이어서 관리자 화면(필터 선택·렌즈 위치·샘플 보기)
   --back  카메라가 켜지길 기다리는 사이 '모양 다시' — 모양 화면에 남고 늦게 온 스트림은 꺼져야 함
+  --clip  타임랩스 영상에 사진과 같은 필터가 입혀지는지(흑백으로 찍으면 흑백, 완성 화면에서 바꾸면 다시 만듦)
+  --next  다음 손님 — 앞 팀이 적은 문구·필터가 남지 않고, 문구가 정해진 프레임에서는 입력칸 대신 안내
+  --stall 촬영 중 카메라가 멈추면(검은 화면·트랙 종료) 멈추고 알린 뒤 스스로 복구
 실패하면 어느 검사가 깨졌는지 출력하고 종료 코드 1.
 """
 
@@ -108,7 +111,8 @@ async def choose_to_camera(page, out, checks, shape="세로 4컷"):
     await page.wait_for_selector(".frame-screen", timeout=5000)
     await snapshot(page, out, checks, "frame")
     first = page.locator(".frame-pick").first
-    checks.expect("행사" in (await first.inner_text()), "프레임 화면: 행사 프레임이 맨 앞이 아님")
+    # 꼬리표(행사·성탄·우리 반)가 붙은 프레임이 맨 앞에 와야 합니다.
+    checks.expect(await first.locator(".event-badge").count() == 1, "프레임 화면: 꼬리표 붙은 프레임이 맨 앞이 아님")
     await first.click()
     await page.wait_for_selector(".capture", timeout=10000)
     await page.wait_for_selector("button:has-text('장 찍기'):not([disabled])", timeout=15000)
@@ -505,6 +509,23 @@ async def run_idle_admin(browser, url, out, tag, width, height):
                 await page.locator(f".admin:has-text('{label}')").count() == 1, f"관리자에 렌즈 위치 '{label}' 줄이 없음"
             )
         await snapshot(page, out, checks, "admin", one_screen=False)
+        # 숫자 칸을 비운 채 저장 — 0 이 그대로 저장되면 인쇄 매수 0(빈 인쇄)·카운트다운 0 이 됩니다.
+        # 저장하는 순간 범위 안 값으로 다듬어지고, 칸에도 그 값이 되돌아와 보여야 합니다.
+        copies = page.locator(".admin label:has-text('인쇄 매수') input")
+        countdown = page.locator(".admin label:has-text('카운트다운') input")
+        await copies.fill("")
+        await countdown.fill("")
+        await page.click(".admin button:has-text('저장')")
+        await page.wait_for_selector(".admin button:has-text('저장했어요')", timeout=5000)
+        stored = json.loads(await page.evaluate(f"() => localStorage.getItem({json.dumps(SETTINGS_KEY)})"))
+        checks.expect(
+            stored.get("copies", 0) >= 1 and stored.get("countdown", 0) >= 3,
+            f"비운 숫자 칸이 그대로 저장됨: copies={stored.get('copies')}, countdown={stored.get('countdown')}",
+        )
+        checks.expect(
+            await copies.input_value() == str(stored.get("copies")) and await countdown.input_value() == str(stored.get("countdown")),
+            f"저장 뒤 칸에 보이는 값이 실제 값과 다름: {await copies.input_value()!r}, {await countdown.input_value()!r}",
+        )
         await page.click("button:has-text('샘플 인화물 보기')")
         await page.wait_for_selector(".result .sample-badge", timeout=15000)
         await snapshot(page, out, checks, "sample-result")
@@ -570,6 +591,205 @@ async def run_back(browser, url, out, tag, width, height):
     return checks
 
 
+# 만들어진 영상(blob) 주소를 기록합니다 — 타임랩스가 어떤 색으로 만들어졌는지 들여다보려고.
+RECORD_CLIPS = """
+(() => {
+  if (window.__clips) return;
+  const original = URL.createObjectURL.bind(URL);
+  window.__clips = [];
+  URL.createObjectURL = (blob) => {
+    const url = original(blob);
+    if (blob && typeof blob.type === 'string' && blob.type.startsWith('video/')) window.__clips.push(url);
+    return url;
+  };
+})();
+"""
+
+# 영상을 잠깐 틀어 한 장면의 색을 잽니다 — 채널 차(|R-G|+|G-B|) 평균. 흑백이면 0 에 가깝습니다.
+CLIP_CHANNEL_DIFF = """async (url) => {
+  const video = document.createElement('video');
+  video.muted = true;
+  video.playsInline = true;
+  video.src = url;
+  await new Promise((resolve, reject) => {
+    video.onloadeddata = resolve;
+    video.onerror = () => reject(new Error('영상을 열지 못함'));
+  });
+  await video.play();
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  video.pause();
+  const canvas = document.createElement('canvas');
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  context.drawImage(video, 0, 0);
+  const d = context.getImageData(0, 0, canvas.width, canvas.height).data;
+  let diff = 0, n = 0;
+  for (let i = 0; i < d.length; i += 4 * 97) { diff += Math.abs(d[i] - d[i + 1]) + Math.abs(d[i + 1] - d[i + 2]); n += 1; }
+  return { diff: diff / n, width: canvas.width, height: canvas.height };
+}"""
+
+SAVE_CLIP = ".result .action-button:has-text('타임랩스 영상 저장')"
+
+
+async def run_clip(browser, url, out, tag, width, height):
+    """흑백으로 찍으면 타임랩스도 흑백. 완성 화면에서 원본으로 바꾸면 영상도 컬러로 다시 만들어집니다."""
+    checks = Checks(f"{tag}-clip")
+    context = await browser.new_context(viewport={"width": width, "height": height})
+    errors = []
+    try:
+        await context.add_init_script(RECORD_CLIPS)
+        page, errors = await open_app(context, url, {"shootCount": 4})
+        await choose_to_camera(page, out, checks)
+        await page.click(".capture .filter-chip:has-text('흑백')")
+        await page.click("button:has-text('장 찍기')")
+        await page.wait_for_selector(".result", timeout=60000)
+        await page.wait_for_selector(SAVE_CLIP, timeout=30000)
+        clips = await page.evaluate("() => window.__clips.length")
+        mono = await page.evaluate(CLIP_CHANNEL_DIFF, await page.evaluate("() => window.__clips.at(-1)"))
+        checks.expect(
+            mono["width"] == 960 and mono["height"] == 540, f"영상 크기가 960×540 이 아님: {mono}"
+        )
+        checks.expect(mono["diff"] < 8, f"흑백으로 찍었는데 타임랩스가 컬러(채널차 {mono['diff']:.1f})")
+        await snapshot(page, out, checks, "clip-mono-result")
+
+        # 완성 화면에서 원본으로 — 사진이 다시 구워지고, 영상도 같은 스냅샷으로 다시 만들어져야 합니다.
+        await page.click(".result .dress-toggle")
+        await page.wait_for_selector(".dress-sheet", timeout=5000)
+        src_before = await page.locator(".composite").get_attribute("src")
+        await page.click(".dress-sheet .filter-chip:has-text('원본')")
+        await page.wait_for_function(
+            "(src) => { const img = document.querySelector('.composite'); return img && img.src !== src && !img.classList.contains('busy'); }",
+            arg=src_before,
+            timeout=20000,
+        )
+        await page.click(".dress-sheet button:has-text('닫기')")
+        await page.wait_for_function("(n) => window.__clips.length > n", arg=clips, timeout=30000)
+        await page.wait_for_selector(SAVE_CLIP, timeout=30000)
+        color = await page.evaluate(CLIP_CHANNEL_DIFF, await page.evaluate("() => window.__clips.at(-1)"))
+        checks.expect(color["diff"] > 40, f"원본으로 바꿨는데 타임랩스가 여전히 흑백(채널차 {color['diff']:.1f})")
+        checks.expect(
+            await page.locator(".result .clip-pending").count() == 0, "영상이 다 됐는데 '만드는 중' 안내가 남음"
+        )
+    except Exception as caught:  # noqa: BLE001
+        checks.failures.append(f"[{tag}-clip] 흐름 중단: {type(caught).__name__}: {str(caught)[:160]}")
+    checks.expect(not errors, f"콘솔 오류: {errors[:3]}")
+    await context.close()
+    return checks
+
+
+async def to_camera_plain(page):
+    """시작 화면에서 촬영 화면까지(스크린샷·검사 없이). 첫 프레임이 아니라 문구를 쓰는 프레임으로 갑니다."""
+    await page.click(".start-button")
+    await page.click(".shape-card:has-text('세로 4컷')")
+    await page.wait_for_selector(".frame-screen", timeout=5000)
+    await page.click(".frame-pick:has-text('네온 아케이드')")
+    await page.wait_for_selector("button:has-text('장 찍기'):not([disabled])", timeout=15000)
+
+
+async def run_next(browser, url, out, tag, width, height):
+    """앞 팀이 적은 문구·고른 필터가 다음 팀에게 남지 않아야 하고, 문구가 정해진 프레임은 입력칸 대신 안내."""
+    checks = Checks(f"{tag}-next")
+    context = await browser.new_context(viewport={"width": width, "height": height})
+    errors = []
+    try:
+        page, errors = await open_app(context, url, {"shootCount": 4})
+        await to_camera_plain(page)
+        chip_images = "els => els.map((el) => el.src)"
+        drawn = await page.locator(".capture .filter-chip img").evaluate_all(chip_images)
+        await page.click(".capture .filter-chip:has-text('노을')")
+        await page.click("button:has-text('장 찍기')")
+        await page.wait_for_selector(".result", timeout=60000)
+        await page.click(".result .dress-toggle")
+        await page.wait_for_selector(".dress-sheet", timeout=5000)
+        # 완성 화면의 필터 칩은 그린 얼굴이 아니라 방금 찍은 사진으로 보여야 합니다(칩 여덟 개 모두).
+        await page.wait_for_function(
+            "(drawn) => { const now = [...document.querySelectorAll('.dress-sheet .filter-chip img')].map((el) => el.src);"
+            " return now.length === drawn.length && now.every((src, i) => src !== drawn[i]); }",
+            arg=drawn,
+            timeout=10000,
+        )
+        mine = await page.locator(".dress-sheet .filter-chip img").evaluate_all(chip_images)
+        checks.expect(len(set(mine)) == len(mine), "사진 썸네일이 필터마다 다르지 않음(같은 그림이 여러 칩에)")
+        field = page.locator(".dress-sheet input[aria-label='사진 아래 문구']")
+        await field.fill("앞 팀이 적은 문구")
+        # 문구가 정해진 프레임 — 입력칸이 사라지고 까닭이 보여야 합니다.
+        await page.click(".dress-sheet .frame-chip:has-text('사계절')")
+        await page.wait_for_selector(".dress-sheet .fixed-text-note", timeout=5000)
+        checks.expect(await field.count() == 0, "문구가 정해진 프레임인데 입력칸이 남아 있음")
+        note = await page.locator(".dress-sheet .fixed-text-note").inner_text()
+        checks.expect("사계절" in note, f"안내에 프레임 이름이 없음: {note!r}")
+        await snapshot(page, out, checks, "next-fixed-text", one_screen=False)
+        # 다른 프레임으로 돌아오면 적어 둔 문구가 그대로 있어야 합니다(같은 팀).
+        await page.click(".dress-sheet .frame-chip:has-text('네온 아케이드')")
+        await field.wait_for(timeout=5000)
+        checks.expect(await field.input_value() == "앞 팀이 적은 문구", "프레임을 오갔더니 적은 문구가 사라짐")
+        await page.click(".dress-sheet button:has-text('닫기')")
+        await page.click(".result .restart")
+        await page.wait_for_selector(".start", timeout=5000)
+
+        # 다음 팀
+        await to_camera_plain(page)
+        again = await page.locator(".capture .filter-chip img").evaluate_all(chip_images)
+        checks.expect(again == drawn, "다음 팀의 필터 칩에 앞 팀 사진이 남아 있음")
+        selected = [t.strip() for t in await page.locator(".capture .filter-chip.selected").all_inner_texts()]
+        checks.expect(selected == ["원본"], f"다음 팀의 필터가 원본이 아님: {selected}")
+        await page.click("button:has-text('장 찍기')")
+        await page.wait_for_selector(".result", timeout=60000)
+        await page.click(".result .dress-toggle")
+        await page.wait_for_selector(".dress-sheet", timeout=5000)
+        value = await page.locator(".dress-sheet input[aria-label='사진 아래 문구']").input_value()
+        checks.expect(value == "오늘, 참 좋다", f"앞 팀 문구가 다음 팀에게 남음: {value!r}")
+        await snapshot(page, out, checks, "next-second-team", one_screen=False)
+    except Exception as caught:  # noqa: BLE001
+        checks.failures.append(f"[{tag}-next] 흐름 중단: {type(caught).__name__}: {str(caught)[:160]}")
+    checks.expect(not errors, f"콘솔 오류: {errors[:3]}")
+    await context.close()
+    return checks
+
+
+STALL_ERROR = ".error:has-text('카메라가 잠깐 멈췄어요')"
+
+
+async def run_stall(browser, url, out, tag, width, height):
+    """촬영 중 카메라가 멈추면 같은 장면을 계속 찍지 않고, 멈추고 알린 뒤 카메라를 다시 켭니다."""
+    checks = Checks(f"{tag}-stall")
+    context = await browser.new_context(viewport={"width": width, "height": height})
+    errors = []
+    try:
+        page, errors = await open_app(context, url, {"shootCount": 4})
+        await to_camera_plain(page)
+
+        # ① 트랙은 살아 있는데 화면만 멈춘 경우(검은 화면이 이어짐) — 그림으로 알아채야 합니다.
+        await page.evaluate("() => { window.__streams.at(-1).getVideoTracks()[0].enabled = false; }")
+        await page.wait_for_timeout(700)
+        await page.click("button:has-text('장 찍기')")
+        await page.wait_for_selector(STALL_ERROR, timeout=15000)
+        checks.expect(await page.locator(AFTER_SHOOT).count() == 0, "카메라가 멈췄는데 다음 화면으로 넘어감")
+        await snapshot(page, out, checks, "stall-notice")
+        await page.wait_for_selector("button:has-text('장 찍기'):not([disabled])", timeout=15000)
+        live = await page.evaluate(LIVE_STREAMS)
+        checks.expect(live == 1, f"복구 뒤 켜진 카메라 스트림 {live}개 (1개여야 함)")
+
+        # ② 촬영 도중 트랙이 끝난 경우(다른 앱이 카메라를 가져감).
+        await page.click("button:has-text('장 찍기')")
+        await page.wait_for_timeout(1200)
+        await page.evaluate("() => { window.__streams.at(-1).getVideoTracks()[0].stop(); }")
+        await page.wait_for_selector(STALL_ERROR, timeout=15000)
+        checks.expect(await page.locator(AFTER_SHOOT).count() == 0, "트랙이 끝났는데 다음 화면으로 넘어감")
+        await page.wait_for_selector("button:has-text('장 찍기'):not([disabled])", timeout=15000)
+
+        # ③ 복구된 카메라로 끝까지 찍힙니다. 오류 문구는 다시 누르는 순간 사라집니다.
+        await page.click("button:has-text('장 찍기')")
+        await page.wait_for_selector(".result", timeout=60000)
+        checks.expect(await page.locator(STALL_ERROR).count() == 0, "다시 찍었는데 멈춤 안내가 남아 있음")
+    except Exception as caught:  # noqa: BLE001
+        checks.failures.append(f"[{tag}-stall] 흐름 중단: {type(caught).__name__}: {str(caught)[:160]}")
+    checks.expect(not errors, f"콘솔 오류: {errors[:3]}")
+    await context.close()
+    return checks
+
+
 async def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("out")
@@ -580,6 +800,9 @@ async def main():
     parser.add_argument("--exact", action="store_true")
     parser.add_argument("--idle", action="store_true")
     parser.add_argument("--back", action="store_true")
+    parser.add_argument("--clip", action="store_true")
+    parser.add_argument("--next", action="store_true")
+    parser.add_argument("--stall", action="store_true")
     args = parser.parse_args()
     out = pathlib.Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -596,6 +819,12 @@ async def main():
         runner, launch_args = run_idle_admin, FAKE_CAMERA + FAKE_PERMISSION
     elif args.back:
         runner, launch_args = run_back, FAKE_CAMERA + FAKE_PERMISSION
+    elif args.clip:
+        runner, launch_args = run_clip, FAKE_CAMERA + FAKE_PERMISSION
+    elif args.next:
+        runner, launch_args = run_next, FAKE_CAMERA + FAKE_PERMISSION
+    elif args.stall:
+        runner, launch_args = run_stall, FAKE_CAMERA + FAKE_PERMISSION
     else:
         runner, launch_args = run_default, FAKE_CAMERA + FAKE_PERMISSION
 

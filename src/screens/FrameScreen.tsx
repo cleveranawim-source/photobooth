@@ -1,9 +1,10 @@
 import type { Frame, Layout } from "../types";
+import { frameTag } from "../config/frames";
 import { PrintPreview } from "../components/Previews";
 import { framePreviewKey } from "../hooks/usePrintPreviews";
 
 type Props = {
-  /** 행사(로고) 프레임이 앞에 오도록 정렬된 목록 */
+  /** 꼬리표(행사·성탄 등)가 붙은 프레임이 앞에 오도록 정렬된 목록 */
   frames: Frame[];
   /** 앞 화면에서 고른 모양 — 미리보기를 이 모양으로 그립니다. */
   layout: Layout;
@@ -29,26 +30,29 @@ export function FrameScreen({ frames, layout, previews, error, busy, onPick }: P
         </p>
       )}
       <div className="frame-scroll">
-        {frames.map((item) => (
-          <button
-            key={item.key}
-            className={`frame-pick${item.logo ? " event" : ""}`}
-            disabled={busy}
-            onClick={() => onPick(item.key)}
-          >
-            {item.logo && <span className="event-badge">행사</span>}
-            <span className="frame-pick-thumb">
-              <PrintPreview
-                layout={layout}
-                frame={item}
-                src={previews[framePreviewKey(item.key)]}
-                alt={`${item.name} 미리보기`}
-              />
-            </span>
-            <strong>{item.name}</strong>
-            <small>{item.hint}</small>
-          </button>
-        ))}
+        {frames.map((item) => {
+          const tag = frameTag(item);
+          return (
+            <button
+              key={item.key}
+              className={`frame-pick${tag ? " event" : ""}`}
+              disabled={busy}
+              onClick={() => onPick(item.key)}
+            >
+              {tag && <span className="event-badge">{tag}</span>}
+              <span className="frame-pick-thumb">
+                <PrintPreview
+                  layout={layout}
+                  frame={item}
+                  src={previews[framePreviewKey(item.key)]}
+                  alt={`${item.name} 미리보기`}
+                />
+              </span>
+              <strong>{item.name}</strong>
+              <small>{item.hint}</small>
+            </button>
+          );
+        })}
       </div>
     </main>
   );

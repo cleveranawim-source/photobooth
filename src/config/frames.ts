@@ -7,6 +7,49 @@ import type { Frame } from "../types";
 // surface/onAccent 같은 화면 전용 색은 여기 없습니다. 합성기(lib/compose)와 장식(lib/decor)이
 // 쓰는 색만 둡니다: paper · mat · ink · sub · accent.
 export const FRAMES: Frame[] = [
+  // ── 지금 쓰는 철·행사 프레임 (2026-12) ──────────────────────────────
+  // 꼬리표(tag)를 달아 손님 화면 맨 앞에 오게 합니다. 프레임이 열일곱 개라 뒤쪽은 옆으로 한참
+  // 넘겨야 보이는데, 이 둘은 학년 말·성탄에 바로 찾아 써야 합니다.
+  // (철이 지나면 관리자 화면의 「손님에게 보여줄 프레임」에서 빼면 됩니다.)
+  {
+    // 학급 기념 프레임. **반 이름을 바꾸려면 아래 lettering.main 한 줄만 고치면 됩니다**
+    // (예: ["나의", "1학년 5반"]). 배열의 한 칸이 줄을 바꿔도 되는 덩어리입니다.
+    key: "seasons",
+    name: "사계절 · 2학년 3반",
+    hint: "사계절 내내 고마웠어",
+    paper: "#fffaf2",
+    mat: "#f3ebdd",
+    ink: "#2b3254",
+    sub: "#7c819b",
+    accent: "#f0895a",
+    decor: "seasons",
+    titleFont: "sans",
+    photoRadius: 14,
+    tag: "우리 반",
+    lettering: {
+      lead: ["사계절 내내", "고마웠어."],
+      main: ["나의", "2학년 3반"],
+      leadFont: "hand",
+      ornament: 0.62,
+    },
+  },
+  {
+    // 성탄 프레임. 이름 자리에만 "Merry Christmas" 가 들어가고, 사진 아래 문구는
+    // 손님이 평소처럼 적습니다. 윈터 스노우(하늘빛 눈)와 겹치지 않게 빨강·금·크림으로 갑니다.
+    key: "xmas",
+    name: "메리 크리스마스",
+    hint: "전구 불빛처럼 따뜻하게",
+    paper: "#9c1f2b",
+    mat: "#7c1622",
+    ink: "#fff4dc",
+    sub: "#f3cf8a",
+    accent: "#ffd76a",
+    decor: "xmas",
+    titleFont: "serif",
+    photoRadius: 10,
+    tag: "성탄",
+    title: "Merry Christmas",
+  },
   {
     key: "arcade",
     name: "네온 아케이드",
@@ -213,10 +256,22 @@ export const FRAMES: Frame[] = [
   },
 ];
 
-export const DEFAULT_FRAME = FRAMES[0].key;
+/** 처음 켰을 때 골라져 있는 프레임. 목록 순서와 무관하게 고정합니다(관리자 화면에서 바꿀 수 있음). */
+export const DEFAULT_FRAME = "arcade";
+
+/**
+ * 문구가 프레임에 박혀 있어(로고 그림 또는 고정 문구) 이름·영문 문구·아래 문구를 안 쓰는지.
+ * 이런 프레임에서는 "사진 아래 문구" 입력칸이 아무 일도 하지 않으므로 화면에서 감춥니다.
+ */
+export const hasFixedText = (frame: Frame) => !!(frame.logo || frame.lettering);
+
+/** 프레임 카드에 붙일 꼬리표. 있으면 그 프레임은 손님 화면 맨 앞에 옵니다. */
+export const frameTag = (frame: Frame): string | null => frame.tag ?? (frame.logo ? "행사" : null);
 
 export const findFrame = (key: string): Frame =>
-  FRAMES.find((frame) => frame.key === key) ?? FRAMES[0];
+  FRAMES.find((frame) => frame.key === key) ??
+  FRAMES.find((frame) => frame.key === DEFAULT_FRAME) ??
+  FRAMES[0];
 
 /**
  * 인화물에 쓰는 글꼴. 폰트 파일은 public/fonts 에 자가호스팅합니다(오프라인 PWA 라 CDN 불가).

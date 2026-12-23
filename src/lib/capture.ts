@@ -55,6 +55,39 @@ export function grabFrame(
   return canvas;
 }
 
+const FINGERPRINT = { width: 160, height: 90 };
+let fingerprintCanvas: HTMLCanvasElement | null = null;
+
+/**
+ * 화면 지문 — 보간 없이 뽑은 160×90 표본입니다. **두 시점의 지문이 한 픽셀도 다르지 않으면
+ * 그 사이에 새 프레임이 하나도 안 들어온 것**(카메라가 멈춘 것)입니다.
+ *
+ * 살아 있는 카메라는 가만히 있는 장면도 센서 잡음 때문에 몇 초 뒤 완전히 같은 값을 내지
+ * 못합니다. 반대로 iPadOS 가 카메라를 끊으면(제어센터·앱 전환·다른 앱이 가져감) 화면은
+ * 마지막 프레임이나 검은 화면에 그대로 멈춥니다 — 트랙이 끝났는지(ended), 잠깐 막혔는지
+ * (muted) 브라우저마다 알려 주는 방식이 달라서, 상태값 대신 **그림 자체**로 판별합니다.
+ */
+export function frameFingerprint(video: HTMLVideoElement | null): Uint8ClampedArray | null {
+  if (!video?.videoWidth) return null;
+  if (!fingerprintCanvas) {
+    fingerprintCanvas = document.createElement("canvas");
+    fingerprintCanvas.width = FINGERPRINT.width;
+    fingerprintCanvas.height = FINGERPRINT.height;
+  }
+  const context = fingerprintCanvas.getContext("2d", { alpha: false, willReadFrequently: true });
+  if (!context) return null;
+  context.imageSmoothingEnabled = false; // 평균을 내면 잡음이 지워져 멈춘 화면과 구별이 안 됩니다
+  context.drawImage(video, 0, 0, FINGERPRINT.width, FINGERPRINT.height);
+  return context.getImageData(0, 0, FINGERPRINT.width, FINGERPRINT.height).data;
+}
+
+/** 두 지문이 완전히 같은지. 한쪽이라도 못 뽑았으면 판별할 수 없으므로 false 입니다. */
+export function sameFingerprint(a: Uint8ClampedArray | null, b: Uint8ClampedArray | null) {
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) if (a[i] !== b[i]) return false;
+  return true;
+}
+
 /**
  * 선명도 점수(인접 픽셀 밝기차의 합) — 클수록 덜 흔들린(또렷한) 프레임입니다.
  * 순위 판별에는 해상도가 필요 없어 1/4 축소 사본에서 채점합니다(데이터량 1/16).

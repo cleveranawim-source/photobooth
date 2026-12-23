@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Phase, Settings } from "./types";
+import type { FilterDef, Phase, Settings } from "./types";
 import { findFilter } from "./config/filters";
-import { findFrame } from "./config/frames";
+import { findFrame, frameTag, hasFixedText } from "./config/frames";
 import { cellRatio, findLayout, shotsNeeded } from "./config/layouts";
 import { ensureAudio, playBeep, playFanfare, playShutter } from "./lib/audio";
 import { maxLosslessZoom, sleep } from "./lib/canvas";
-import { bakeShot, captureVideoFrame } from "./lib/capture";
+import { bakeShot, captureVideoFrame, frameFingerprint, sameFingerprint } from "./lib/capture";
 import { composePrint, makeSampleShots } from "./lib/compose";
 import { glowFilterCss, previewFilterCss } from "./lib/filterEngine";
 import { buildLut3d } from "./lib/filmGrade";
 import { printImage, shareClip, shareImage } from "./lib/share";
 import {
   loadSettings,
+  normalizeSettings,
   saveSettings,
   visibleFilters,
   visibleFrames,
@@ -87,6 +88,12 @@ export default function App() {
   const startIdRef = useRef(0);
   // 마지막으로 합성한 조건. 같은 조건이면 결과 화면에서 다시 합성하지 않습니다.
   const composedSigRef = useRef("");
+  /** 타임랩스 원본 스냅샷(필터 전). 완성 화면에서 필터를 바꾸면 여기서 영상을 다시 만듭니다. */
+  const clipFramesRef = useRef<string[]>([]);
+  /** 지금 영상(또는 만드는 중인 영상)에 입힌 필터. 영상이 없으면 null. */
+  const clipFilterRef = useRef<string | null>(null);
+  /** 영상 만들기 번호 — 올리면 만들던 영상은 버려집니다(필터를 또 바꿨거나 처음으로 돌아감). */
+  const clipJobRef = useRef(0);
 
   const camera = useCamera();
   const orientation = useOrientation();
@@ -130,9 +137,9 @@ export default function App() {
       else window.clearTimeout(handle);
     };
   }, [filters]);
-  // 행사 로고가 든 프레임이 맨 앞 — 오늘 행사용으로 켜 둔 것이 손님 눈에 먼저 들어오게.
+  // 꼬리표(행사·성탄 등)가 붙은 프레임이 맨 앞 — 오늘 쓰려고 켜 둔 것이 손님 눈에 먼저 들어오게.
   const orderedFrames = useMemo(
-    () => [...frames.filter((item) => item.logo), ...frames.filter((item) => !item.logo)],
+    () => [...frames.filter((item) => frameTag(item)), ...frames.filter((item) => !frameTag(item))],
     [frames],
   );
   const needed = shotsNeeded(layout);
@@ -160,6 +167,8 @@ export default function App() {
     title: settings.title,
     tagline: settings.tagline,
     caption,
+    // 프레임을 고른 순간(카메라를 켜는 중)부터 만들어 두어, 촬영 화면이 뜰 때 이미 준비돼 있게.
+    enabled: starting || phase === "frame" || phase === "camera" || phase === "swap",
   });
   // 다음에 찍힐 칸. 마지막 사진이 찍힌 뒤에는 화면이 바뀌므로 상한만 막아 둡니다.
   const activeIndex = Math.min(shotIndex, slots.length - 1);
@@ -184,6 +193,7 @@ export default function App() {
     title: settings.title,
     tagline: settings.tagline,
     caption,
+    enabled: phase === "start" || phase === "shape" || phase === "frame",
   });
   // 시작 화면의 "이런 게 나와요" — 앞의 세 프레임.
   const samples = orderedFrames
@@ -252,9 +262,39 @@ export default function App() {
   }, [phase, shooting, startCameraStream, isCameraLive]);
 
   const stopCamera = camera.stop;
+  /** 카메라를 껐다 다시 켭니다 — 트랙은 살아 있다는데 화면만 멈춘 경우의 복구용입니다. */
+  const restartCamera = useCallback(async () => {
+    stopCamera();
+    if (await startCameraStream()) setCameraEpoch((epoch) => epoch + 1);
+  }, [stopCamera, startCameraStream]);
+
+  /**
+   * 촬영 과정 영상을 만듭니다(뒤에서). 사진과 같은 필터를 입히고, 다 되면 저장 버튼이 나타납니다.
+   * 만드는 중에 다시 부르면(필터를 또 바꿈) 앞의 것은 버립니다.
+   */
+  const makeClip = useCallback((look: FilterDef) => {
+    const frames = clipFramesRef.current;
+    if (frames.length < 2) return;
+    const job = ++clipJobRef.current;
+    clipFilterRef.current = look.key;
+    setClip(null);
+    setClipPending(true);
+    void buildTimelapse(frames, look, () => clipJobRef.current !== job).then((captured) => {
+      if (clipJobRef.current !== job) {
+        if (captured) URL.revokeObjectURL(captured.url);
+        return;
+      }
+      setClipPending(false);
+      if (captured) setClip(captured);
+    });
+  }, []);
+
   const reset = useCallback(() => {
     runGenRef.current += 1; // 진행 중일 수 있는 촬영 시퀀스 중단
     startIdRef.current += 1; // 카메라가 켜지길 기다리던 중이면 그 결과도 버립니다
+    clipJobRef.current += 1; // 만들던 타임랩스도 버립니다
+    clipFramesRef.current = [];
+    clipFilterRef.current = null;
     setStarting(false);
     stopCamera(); // 환영 화면에서는 카메라 표시등이 꺼지도록
     setPhase("start");
@@ -271,12 +311,18 @@ export default function App() {
     setPrinted(false);
     setZoom(1); // 다음 손님이 앞사람 확대 상태를 그대로 물려받지 않도록
     setFilterKey(filters[0]?.key ?? "none"); // 필터도 — 앞사람이 고른 흑백으로 다음 손님이 시작하지 않게
-  }, [stopCamera, filters]);
+    // 문구도 — 앞 팀이 적은 글(이름 등)이 다음 팀 사진에 그대로 찍히지 않게. 문구는 완성 화면의
+    // 꾸미기 시트에서만 바꿀 수 있어서, 안 돌려놓으면 다음 팀은 모르고 그대로 인쇄합니다.
+    setCaption(settings.caption);
+    // 프레임·모양도 기본으로 — 시작 화면의 샘플이 관리자가 정한 기본 모양으로 돌아옵니다.
+    setFrameKey(settings.defaultFrame);
+    setLayoutKey(settings.defaultLayout);
+  }, [stopCamera, filters, settings.caption, settings.defaultFrame, settings.defaultLayout]);
 
   // 촬영 대기 화면도 초기화 대상입니다 — 손님이 여기까지 왔다가 그냥 가면 카메라가
   // 켜진 채(표시등 점등) 줌·필터가 다음 손님에게 남습니다. 촬영 시퀀스 중에는 걸지 않습니다.
   // 고르는 화면(모양·프레임)에서 자리를 떠도 처음으로 돌아갑니다.
-  const idleSecondsLeft = useIdleReset(
+  const idle = useIdleReset(
     phase === "shape" ||
       phase === "frame" ||
       phase === "swap" ||
@@ -285,6 +331,17 @@ export default function App() {
     settings.idleSeconds,
     reset,
   );
+  const idleSecondsLeft = idle.secondsLeft;
+  const holdIdle = idle.hold;
+  /** 공유 시트가 떠 있는 동안에는 자동 초기화를 미룹니다(시트 안의 터치는 이 페이지에 안 들어옵니다). */
+  const whileSheetOpen = async (work: () => Promise<void>) => {
+    const release = holdIdle();
+    try {
+      await work();
+    } finally {
+      release();
+    }
+  };
 
   /**
    * 프레임을 고른 순간 카메라를 켭니다. 실패하면 화면은 그대로이고 오류만 보입니다.
@@ -470,6 +527,24 @@ export default function App() {
     };
   }, [phase, sampleMode, rawShots, bakedFilterKey, filterKey, filter, order, settings.skinSmooth]);
 
+  /**
+   * 완성 화면에서 필터를 바꾸면 타임랩스도 같은 필터로 다시 만듭니다 — 사진은 흑백인데 영상만
+   * 컬러면 어색합니다. 사진을 다시 굽고 합성하는 동안에는 기다렸다가(녹화가 버벅이지 않게) 시작합니다.
+   */
+  useEffect(() => {
+    if (phase !== "result" || sampleMode || composing) return;
+    if (clipFilterRef.current === null || clipFilterRef.current === bakedFilterKey) return;
+    // 앞 필터로 만든 영상은 바로 내립니다 — 저장 버튼을 누르면 화면과 다른 색의 영상이 나가지 않게.
+    // 열쇠를 비워 두어, 손님이 원래 필터로 되돌아와도 "이미 만든 것"으로 치지 않고 다시 만듭니다.
+    clipJobRef.current += 1;
+    clipFilterRef.current = "";
+    setClip(null);
+    setClipPending(true);
+    // 필터는 이것저것 눌러 보며 고릅니다 — 누를 때마다 녹화를 시작했다 버리지 않도록 손이 멈춘 뒤에 만듭니다.
+    const timer = window.setTimeout(() => makeClip(findFilter(bakedFilterKey)), 700);
+    return () => window.clearTimeout(timer);
+  }, [phase, sampleMode, composing, bakedFilterKey, makeClip]);
+
   const runSequence = async () => {
     if (!videoRef.current || !camera.ready || shooting) return;
     // 이 시퀀스의 세대를 기억해 두고, 도중에 초기화되거나 촬영 화면이 사라지면 조용히 중단합니다.
@@ -482,16 +557,23 @@ export default function App() {
     setShotIndex(0);
     setOrder([]);
     setSelectedSlot(null);
+    clipJobRef.current += 1; // 앞 촬영의 타임랩스를 만들던 중이면 버립니다
+    clipFramesRef.current = [];
+    clipFilterRef.current = null;
     setClip(null);
     setClipPending(false);
     setPrinted(false);
     ensureAudio(); // 사용자 제스처 안에서 오디오를 깨워둡니다 (iPad Safari 자동재생 정책)
     const frames: string[] = [];
     const timelapse = settings.timelapse ? startTimelapseCapture(() => videoRef.current) : null;
+    let stalled = false;
     try {
       for (let index = 0; index < totalShots; index += 1) {
         if (aborted()) return;
         setStatus(index < needed ? `${index + 1}번째 칸이에요` : `여분 ${index - needed + 1}번째예요`);
+        // 카운트다운을 시작할 때의 화면을 기억해 뒀다가, 찍는 순간과 한 픽셀도 다르지 않으면
+        // 카메라가 멈춘 것으로 봅니다(최소 3초 간격 — capture.frameFingerprint 참고).
+        const before = frameFingerprint(videoRef.current);
         for (let number = settings.countdown; number >= 1; number -= 1) {
           setCountdown(number);
           playBeep(number === 1 ? 1320 : 880, 80);
@@ -499,6 +581,13 @@ export default function App() {
           if (aborted()) return;
         }
         setCountdown(null);
+        // 촬영 도중 카메라가 끊기면(제어센터·앱 전환·다른 앱이 가져감) 화면이 마지막 장면에 멈춘 채
+        // 오류도 없어서, 그대로 두면 **같은 장면이 남은 칸마다 찍힙니다.** 자동 복구 순찰은 촬영 중엔
+        // 쉬므로 여기서 직접 봅니다 — 그 사진을 인화하게 두느니 멈추고 알립니다.
+        if (!camera.isLive() || sameFingerprint(before, frameFingerprint(videoRef.current))) {
+          stalled = true;
+          throw new Error("카메라가 잠깐 멈췄어요. 다시 켜고 있으니, 화면이 움직이면 찍기를 한 번 더 눌러 주세요.");
+        }
         setFlash(true);
         playShutter();
         await sleep(90);
@@ -524,17 +613,9 @@ export default function App() {
       setBakedFilterKey(filter.key); // 촬영 중엔 칩이 잠겨 있어 시퀀스 내내 같은 필터입니다
       playFanfare();
       // 타임랩스는 백그라운드에서 — 완성 화면 진입을 막지 않고, 끝나면 저장 버튼이 나타납니다.
-      if (snapshots.length) {
-        setClipPending(true);
-        void buildTimelapse(snapshots).then((captured) => {
-          if (runGenRef.current !== gen) {
-            if (captured) URL.revokeObjectURL(captured.url);
-            return;
-          }
-          setClipPending(false);
-          if (captured) setClip(captured);
-        });
-      }
+      // 사진과 같은 필터를 입힙니다. 원본 스냅샷은 간직해, 완성 화면에서 필터를 바꾸면 다시 만듭니다.
+      clipFramesRef.current = snapshots;
+      makeClip(filter);
       // 스트림은 끄지 않고 유지 — '다시 찍기' 때 권한 팝업이 다시 뜨지 않습니다.
       camera.setReady(false);
       if (frames.length > needed) {
@@ -551,7 +632,17 @@ export default function App() {
       setComposite(result);
       setPhase("result");
     } catch (caught) {
-      if (!aborted()) setError(caught instanceof Error ? caught.message : "촬영 중 문제가 생겼습니다.");
+      if (!aborted()) {
+        setError(caught instanceof Error ? caught.message : "촬영 중 문제가 생겼습니다.");
+        if (stalled) {
+          // 찍다 만 칸은 비웁니다 — 남겨 두면 다시 찍을 때 앞의 것과 섞여 보입니다.
+          setShots([]);
+          setRawShots([]);
+          setShotIndex(0);
+          setStatus(READY_STATUS);
+          void restartCamera();
+        }
+      }
     } finally {
       timelapse?.stop(); // 중단 경로에서도 스냅샷 루프를 확실히 종료 (중복 호출 무해)
       setCountdown(null);
@@ -614,12 +705,18 @@ export default function App() {
 
   const print = async () => {
     if (!composite) return;
-    await printImage(composite);
+    const image = composite;
+    // 홈 화면 앱에서는 공유 시트로 인쇄하므로 시트가 닫힐 때까지 초기화를 미룹니다.
+    // (브라우저의 인쇄 창은 useIdleReset 이 beforeprint·afterprint 로 직접 챙깁니다.)
+    await whileSheetOpen(() => printImage(image));
     // 인쇄 창이 닫히면 "보냈어요"로 끝맺습니다. 취소했더라도 '한 장 더' 버튼으로 바로 되돌릴 수 있습니다.
     setPrinted(true);
   };
 
-  const applySettings = (next: Settings) => {
+  const applySettings = (draft: Settings) => {
+    // 관리자 화면의 숫자 칸을 비우면 0 이 넘어옵니다 — 그대로 쓰면 인쇄 매수 0(빈 인쇄),
+    // 카운트다운 0(누르자마자 찍힘)이 됩니다. 저장본을 읽을 때와 같은 규칙으로 다듬어 씁니다.
+    const next = normalizeSettings(draft as unknown as Record<string, unknown>);
     setSettings(next);
     saveSettings(next);
     setFrameKey(next.defaultFrame);
@@ -734,8 +831,10 @@ export default function App() {
           composite={composite}
           layout={layout}
           layouts={layouts}
-          frames={frames}
+          frames={orderedFrames}
           frameKey={frameKey}
+          fixedText={hasFixedText(frame) ? frame.name : null}
+          filterPhoto={sampleMode ? null : (rawShots[order[0] ?? 0] ?? null)}
           filters={sampleMode ? [] : filters}
           filterKey={filterKey}
           caption={caption}
@@ -751,8 +850,8 @@ export default function App() {
           onFilter={setFilterKey}
           onCaption={setCaption}
           onPrint={() => void print()}
-          onShare={() => void shareImage(composite)}
-          onSaveClip={() => clip && void shareClip(clip.blob, clip.ext)}
+          onShare={() => void whileSheetOpen(() => shareImage(composite))}
+          onSaveClip={() => clip && void whileSheetOpen(() => shareClip(clip.blob, clip.ext))}
           onRestart={reset}
         />
       )}

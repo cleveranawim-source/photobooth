@@ -25,6 +25,23 @@ const samplesFor = (count: number, ratio: number) => {
 
 export const framePreviewKey = (key: string) => `F:${key}`;
 
+/**
+ * 한 번 만든 미리보기는 (프레임 · 모양 · 문구 · 날짜) 조합으로 기억해 둡니다.
+ *
+ * 키오스크는 같은 조합을 하루 종일 되풀이해 보여 줍니다 — 손님마다 모양을 고르면 그 모양으로
+ * 프레임 열일곱 장을 다시 그리는데, 앞 손님이 이미 본 조합이면 다시 합성할 까닭이 없습니다.
+ * 기억해 둔 것은 프레임 화면이 뜨는 순간 한꺼번에 채워지고, 처음 보는 조합만 새로 그립니다.
+ */
+const previewCache = new Map<string, string>();
+const PREVIEW_CACHE_LIMIT = 240;
+const remember = (key: string, url: string) => {
+  previewCache.set(key, url);
+  // 문구를 바꿀 때마다 새 조합이 쌓이므로 오래된 것부터 버립니다(Map 은 넣은 순서를 지킵니다).
+  while (previewCache.size > PREVIEW_CACHE_LIMIT) {
+    previewCache.delete(previewCache.keys().next().value as string);
+  }
+};
+
 type Input = {
   /** 미리보기를 만들 프레임들(프레임 화면·시작 화면 샘플용) */
   frames: Frame[];
@@ -32,37 +49,57 @@ type Input = {
   title: string;
   tagline: string;
   caption: string;
+  /**
+   * 미리보기가 화면에 보이는 동안만 true. 꺼져 있으면 새로 그리지 않고 가진 것을 그대로 둡니다 —
+   * 완성 화면에서 문구를 한 글자 칠 때마다 보이지도 않는 열일곱 장을 다시 합성하지 않게.
+   */
+  enabled?: boolean;
 };
 
-export function usePrintPreviews({ frames, layout, title, tagline, caption }: Input) {
+export function usePrintPreviews({ frames, layout, title, tagline, caption, enabled = true }: Input) {
   const [previews, setPreviews] = useState<Record<string, string>>({});
-  // 문구는 한 글자마다 바뀌므로 잠시 기다렸다 다시 그립니다.
-  const [settledCaption, setSettledCaption] = useState(caption);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => setSettledCaption(caption), 350);
-    return () => window.clearTimeout(timer);
-  }, [caption]);
-
-  useEffect(() => {
+    if (!enabled) return;
     let cancelled = false;
+    // 날짜 도장이 그림에 들어가므로 날이 바뀌면 다시 그립니다(밤새 켜 둔 키오스크).
+    const day = new Date().toDateString();
     // 고른 모양으로 프레임마다 한 장씩. (모양 고르기는 실루엣을 쓰므로 모양별 미리보기는 없습니다.)
-    const jobs = frames.map((item) => ({ key: framePreviewKey(item.key), frame: item, layout }));
+    const jobs = frames.map((item) => ({
+      key: framePreviewKey(item.key),
+      frame: item,
+      // 로고·고정 문구 프레임은 이름·문구를 안 쓰므로, 문구가 달라도 같은 그림입니다.
+      cacheKey: (item.logo || item.lettering?.lead
+        ? [item.key, layout.key, day]
+        : [item.key, layout.key, day, title, tagline, caption]
+      ).join("\u0001"),
+    }));
+
+    // 기억해 둔 것으로 **통째로 갈아 끼웁니다.** 앞에 고른 모양의 그림을 남겨 두면, 모양을 바꾼 직후
+    // 프레임 화면에 옛 모양 그림이 잠깐 보였다가 하나씩 바뀝니다. 없는 칸은 구조만 그린 자리표시가 메웁니다.
+    const ready: Record<string, string> = {};
+    for (const job of jobs) {
+      const hit = previewCache.get(job.cacheKey);
+      if (hit) ready[job.key] = hit;
+    }
+    setPreviews(ready);
 
     void (async () => {
       for (const job of jobs) {
         if (cancelled) return;
+        if (ready[job.key]) continue;
         try {
           const url = await composePrint({
-            images: samplesFor(job.layout.cells.length, cellRatio(job.layout)),
+            images: samplesFor(layout.cells.length, cellRatio(layout)),
             frame: job.frame,
-            layout: job.layout,
+            layout,
             title,
             tagline,
-            caption: settledCaption,
+            caption,
             scale: PREVIEW_SCALE,
             quality: 0.82,
           });
+          remember(job.cacheKey, url);
           if (cancelled) return;
           // 하나씩 채워 넣어 먼저 만들어진 것부터 보이게 합니다.
           setPreviews((previous) => ({ ...previous, [job.key]: url }));
@@ -75,7 +112,7 @@ export function usePrintPreviews({ frames, layout, title, tagline, caption }: In
     return () => {
       cancelled = true;
     };
-  }, [frames, layout, title, tagline, settledCaption]);
+  }, [enabled, frames, layout, title, tagline, caption]);
 
   return previews;
 }
