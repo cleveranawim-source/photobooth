@@ -4,17 +4,19 @@
 /** 손님이 지나는 화면. start→shape→frame→camera→(swap)→result 순서이고, admin 은 운영자용. */
 export type Phase = "start" | "shape" | "frame" | "camera" | "swap" | "result" | "admin";
 
-/** 전면 카메라(렌즈)가 있는 화면 가장자리 — "여기를 봐요!" 를 그쪽 화면 끝에 붙여 시선을 렌즈로 모읍니다. */
-export type CamEdge = "top" | "left" | "right";
-
-/** iPad 를 세운 방향. CSS 의 (orientation: portrait) 와 같은 기준입니다. */
-export type Orientation = "landscape" | "portrait";
+/** 전면 카메라(렌즈)가 **지금** 있는 화면 가장자리 — "여기를 봐요!" 를 그쪽 화면 끝에 붙여 시선을 렌즈로 모읍니다. */
+export type CamEdge = "top" | "right" | "bottom" | "left";
 
 /**
- * 방향마다 다른 렌즈 위치. iPad 를 돌리면 같은 렌즈가 다른 변으로 가므로(가로 위 ↔ 세로 옆)
- * 값 하나로는 두 방향이 동시에 맞을 수 없습니다. 웹에서는 렌즈 위치를 알 수 없어 관리자가 방향마다 고릅니다.
+ * 렌즈가 **기기 몸체**의 어느 변에 있는지 — 기기를 바로 세운 방향(window.orientation 0) 기준.
+ * 화면의 변(CamEdge)은 기기를 돌릴 때마다 바뀌지만 이 값은 기기마다 하나라, 이것과 지금 돌아간 각도로
+ * 화면의 변을 계산합니다(lib/lens). 가로·세로별로 화면의 변을 저장하던 예전 방식은 반대로 돌려 세운
+ * 가로(렌즈가 왼쪽·오른쪽)를 가리지 못했습니다.
  */
-export type CamEdges = Record<Orientation, CamEdge>;
+export type LensSide = CamEdge;
+
+/** 관리자 설정값. "auto" 는 기기를 보고 짐작하고(lib/lens 의 guessLensSide), 관리자가 렌즈 쪽을 누르면 그 변이 저장됩니다. */
+export type LensSetting = LensSide | "auto";
 
 /** 인화물 장식 스타일. lib/decor.ts 가 이 값에 따라 바탕과 사진칸을 다르게 꾸밉니다. */
 export type Decor =
@@ -214,8 +216,8 @@ export type Settings = {
   copies: number;
   /** 촬영 컷 수. 레이아웃이 필요한 수보다 많으면 고르는 화면이 뜹니다. */
   shootCount: number;
-  /** 방향마다의 렌즈 위치 — 촬영 중 "여기를 봐요!" 가 붙는 화면 가장자리 */
-  camEdges: CamEdges;
+  /** 렌즈가 기기의 어느 변에 있는지 — 촬영 중 "여기를 봐요!" 가 그 옆 화면 끝에 붙습니다. */
+  lens: LensSetting;
   /** 촬영 카운트다운 초 */
   countdown: number;
   /** 완성·선택·촬영 대기 화면 방치 시 자동 초기화까지 걸리는 초 (촬영 시퀀스 중엔 제외) */

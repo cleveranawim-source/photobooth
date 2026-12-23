@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import type { CamEdge, Orientation, Settings } from "../types";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { CamEdge, LensSetting, Settings } from "../types";
 import { FRAMES } from "../config/frames";
 import { FILTERS } from "../config/filters";
 import { LAYOUTS, findLayout, shotsNeeded } from "../config/layouts";
@@ -7,7 +7,8 @@ import { DEFAULT_SETTINGS, normalizeSettings } from "../lib/settings";
 import { Icon } from "../components/Icon";
 import { FrameSwatch } from "../components/Previews";
 import { useIdleReset } from "../hooks/useKiosk";
-import { useOrientation } from "../hooks/useOrientation";
+import { useScreenAngle } from "../hooks/useScreenAngle";
+import { lensEdge, resolveLensSide, sideFromEdge } from "../lib/lens";
 
 type Props = {
   settings: Settings;
@@ -17,15 +18,12 @@ type Props = {
   onSample: () => void;
 };
 
-const CAM_EDGES: { key: CamEdge; label: string }[] = [
+// 렌즈 쪽을 고르는 단추 넷 — 화면에는 기기 그림 둘레에 실제 방향대로 놓입니다(styles.css 의 .lens-pick).
+const LENS_EDGES: { key: CamEdge; label: string }[] = [
   { key: "top", label: "위" },
   { key: "left", label: "왼쪽" },
   { key: "right", label: "오른쪽" },
-];
-
-const ORIENTATIONS: { key: Orientation; label: string }[] = [
-  { key: "landscape", label: "가로로 세웠을 때" },
-  { key: "portrait", label: "세로로 세웠을 때" },
+  { key: "bottom", label: "아래" },
 ];
 
 export function AdminScreen({ settings, onSave, onClose, onSample }: Props) {
@@ -34,7 +32,12 @@ export function AdminScreen({ settings, onSave, onClose, onSample }: Props) {
   const [pinError, setPinError] = useState(false);
   const [draft, setDraft] = useState<Settings>(settings);
   const [saved, setSaved] = useState(false);
-  const orientation = useOrientation();
+  // 렌즈가 지금 화면의 어느 변 옆에 있는지 — 촬영 화면과 같은 계산이라 여기서 본 자리에 그대로 뜹니다.
+  const angle = useScreenAngle();
+  const lensNow = lensEdge(resolveLensSide(draft.lens), angle);
+  // 렌즈 위치 칸이 화면에 보이는 동안만 실제 자리에 표시를 띄워 보입니다(다른 칸을 가리지 않게).
+  const lensRef = useRef<HTMLElement>(null);
+  const [lensInView, setLensInView] = useState(false);
   // "기본값으로 되돌리기"는 저장 버튼 바로 옆이라 한 번 더 묻습니다.
   const [confirmReset, setConfirmReset] = useState(false);
 
@@ -47,6 +50,23 @@ export function AdminScreen({ settings, onSave, onClose, onSample }: Props) {
     setDraft((previous) => ({ ...previous, ...changes }));
     setSaved(false);
   };
+
+  // 렌즈 위치만은 누르는 즉시 저장합니다 — 화면 끝의 표시가 바로 옮겨 가는데 맨 아래 「저장」을 따로 눌러야
+  // 한다면 "옮겼는데 촬영 때는 그대로" 가 되기 쉽습니다. 다른 칸에 적던 값은 건드리지 않습니다.
+  const setLens = (lens: LensSetting) => {
+    setDraft((previous) => ({ ...previous, lens }));
+    onSave({ ...settings, lens });
+  };
+
+  useEffect(() => {
+    const node = lensRef.current;
+    if (!node || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(([entry]) => setLensInView(entry.isIntersecting), {
+      threshold: 0.4,
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [unlocked]);
 
   const toggleIn = (list: string[], key: string) =>
     list.includes(key) ? list.filter((item) => item !== key) : [...list, key];
@@ -219,31 +239,45 @@ export function AdminScreen({ settings, onSave, onClose, onSample }: Props) {
         </label>
       </section>
 
-      <section className="admin-group">
+      <section className="admin-group lens-group" ref={lensRef}>
         <h3>카메라 렌즈 위치</h3>
         <p className="admin-note">
-          웹에서는 렌즈 위치를 알 수 없어 여기서 지정해 둡니다. 촬영 중 &lsquo;여기를 봐요!&rsquo;가 그쪽
-          화면 끝에 붙어 아이들 시선이 렌즈로 향해요. iPad 를 돌리면 같은 렌즈가 다른 변으로 가므로
-          방향마다 따로 고릅니다. 렌즈가 짧은 변에 있는 iPad(2021년까지)는 세로일 때 위, 가로일 때
-          렌즈 쪽 옆이고, 긴 변에 있는 2022년 이후 iPad(10세대·Air M2/M3·Pro M4)는 가로일 때 위, 세로일 때
-          옆이에요. 지금 이 iPad 는 {orientation === "portrait" ? "세로" : "가로"}로 서 있어요.
+          촬영 중 &lsquo;여기를 봐요!&rsquo;가 렌즈 옆 화면 끝에 떠서 아이들 시선이 렌즈로 향해요. 지금 화면 끝에 떠
+          있는 표시가 렌즈 옆에 있으면 그대로 두세요. 다른 곳에 있으면 렌즈가 있는 쪽을 눌러 주세요. 누르면 바로
+          저장돼요.
         </p>
-        {ORIENTATIONS.map((item) => (
-          <div key={item.key} className={`edge-pick${orientation === item.key ? " current" : ""}`}>
-            <strong>{item.label}</strong>
-            <div className="chip-list tight">
-              {CAM_EDGES.map((edge) => (
-                <button
-                  key={edge.key}
-                  className={`pill${draft.camEdges[item.key] === edge.key ? " selected" : ""}`}
-                  onClick={() => patch({ camEdges: { ...draft.camEdges, [item.key]: edge.key } })}
-                >
-                  {edge.label}
-                </button>
-              ))}
+        <div className={`lens-pick at-${lensNow}`}>
+          {LENS_EDGES.map((edge) => (
+            <button
+              key={edge.key}
+              className={`pill side-${edge.key}${lensNow === edge.key ? " selected" : ""}`}
+              aria-pressed={lensNow === edge.key}
+              onClick={() => setLens(sideFromEdge(edge.key, angle))}
+            >
+              {edge.label}
+            </button>
+          ))}
+          {/* 지금 세워 둔 모양의 기기 그림 — 둘레의 점이 렌즈 자리 */}
+          <div className="lens-device" aria-hidden="true">
+            <span />
+          </div>
+        </div>
+        <p className="admin-note">
+          한 번 맞춰 두면 iPad 를 돌리거나 반대로 세워도 표시가 렌즈를 따라가요.{" "}
+          {draft.lens === "auto" ? "지금은 기기를 보고 자동으로 맞춘 자리예요." : "지금은 직접 맞춘 자리예요."}
+        </p>
+        {draft.lens !== "auto" && (
+          <button className="ghost-button lens-auto" onClick={() => setLens("auto")}>
+            자동으로 되돌리기
+          </button>
+        )}
+        {lensInView && (
+          <div className={`lens-preview edge-${lensNow}`} aria-hidden="true">
+            <div className="look-here">
+              <Icon name="camera" /> 여기를 봐요!
             </div>
           </div>
-        ))}
+        )}
         <p className="admin-note">
           가로로 세우면 더 넓게 찍혀 단체 촬영에 좋고, 세로는 폭이 좁아 한두 명에 맞아요(카메라 프레임이
           방향을 따라 돌기 때문). 2×2 격자·가로 띠처럼 세로로 긴 칸은 세로로 세웠을 때 화질이 더 좋습니다.

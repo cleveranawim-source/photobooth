@@ -8,6 +8,7 @@ import { maxLosslessZoom, sleep } from "./lib/canvas";
 import { bakeShot, captureVideoFrame, frameFingerprint, sameFingerprint } from "./lib/capture";
 import { composePrint, makeSampleShots } from "./lib/compose";
 import { glowFilterCss, previewFilterCss } from "./lib/filterEngine";
+import { lensEdge, resolveLensSide } from "./lib/lens";
 import { buildLut3d } from "./lib/filmGrade";
 import { printImage, shareClip, shareImage } from "./lib/share";
 import {
@@ -21,7 +22,7 @@ import {
 import { buildTimelapse, startTimelapseCapture, type Clip } from "./lib/timelapse";
 import { useCamera } from "./hooks/useCamera";
 import { useIdleReset, useWakeLock } from "./hooks/useKiosk";
-import { useOrientation } from "./hooks/useOrientation";
+import { useScreenAngle } from "./hooks/useScreenAngle";
 import { useTileImage } from "./hooks/useTileImage";
 import { captureSlots, reviewSlots, swapSlots } from "./lib/stageGeometry";
 import { framePreviewKey, usePrintPreviews } from "./hooks/usePrintPreviews";
@@ -96,7 +97,9 @@ export default function App() {
   const clipJobRef = useRef(0);
 
   const camera = useCamera();
-  const orientation = useOrientation();
+  // 렌즈가 지금 화면의 어느 변 옆에 있는지 — 기기 몸체에서의 렌즈 자리(설정 또는 짐작)와 돌려 세운 각도로 계산합니다.
+  const screenAngle = useScreenAngle();
+  const camEdge = lensEdge(resolveLensSide(settings.lens), screenAngle);
   useWakeLock();
 
   // 카메라 권한 거부·장치 점유 등은 useCamera 가 메시지를 만들지만, 여기서 화면에 띄우지
@@ -792,7 +795,7 @@ export default function App() {
           tileSrc={tileSrc}
           slots={slots}
           activeIndex={activeIndex}
-          camEdge={settings.camEdges[orientation]}
+          camEdge={camEdge}
           countdown={countdown}
           shotIndex={shotIndex}
           total={totalShots}

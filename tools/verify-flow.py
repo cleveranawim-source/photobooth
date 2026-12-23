@@ -10,7 +10,7 @@ dev 서버(`npm run dev`)가 떠 있어야 합니다. chromium 의 가짜 카메
   --deny  카메라 권한 거부 — 프레임 화면에 '선생님을 불러주세요' 오류가 보여야 함
   --band  가로 4컷 띠 — 여분 칸이 조각 오른쪽에 붙고 활성 칸이 가로로 밀리는지(스크린샷)
   --exact 촬영 장수 = 칸 수 — 바꾸기 화면 없이 바로 완성
-  --idle  모양 화면에서 자리를 뜨면 idleSeconds 뒤 시작으로, 이어서 관리자 화면(필터 선택·렌즈 위치·샘플 보기)
+  --idle  모양 화면에서 자리를 뜨면 idleSeconds 뒤 시작으로, 이어서 관리자 화면(필터 선택·렌즈 쪽 누르기·샘플 보기)
   --back  카메라가 켜지길 기다리는 사이 '모양 다시' — 모양 화면에 남고 늦게 온 스트림은 꺼져야 함
   --clip  타임랩스 영상에 사진과 같은 필터가 입혀지는지(흑백으로 찍으면 흑백, 완성 화면에서 바꾸면 다시 만듦)
   --next  다음 손님 — 앞 팀이 적은 문구·필터가 남지 않고, 문구가 정해진 프레임에서는 입력칸 대신 안내
@@ -82,6 +82,19 @@ RECORD_STREAMS = """
 DEFAULT_FILTER_NAMES = ["원본", "화사", "따뜻한 날", "여름", "팝", "노을", "빈티지", "흑백"]
 
 
+# 기기가 돌아가 있는 각도 흉내. 데스크톱 chromium 에는 window.orientation 이 없어(항상 0 으로 읽힘)
+# iPad 가 주는 값을 넣어 줍니다: 렌즈가 짧은 변에 있는 iPad 를 바로 세우면 0(렌즈 위), 시계 방향으로 돌려
+# 가로로 세우면 -90(렌즈 오른쪽), 반시계로 돌리면 90(렌즈 왼쪽), 뒤집으면 180(렌즈 아래).
+# window.__setAngle(값) 으로 촬영 도중에 돌려 볼 수 있습니다.
+FAKE_ANGLE = """
+(() => {
+  let angle = %d;
+  Object.defineProperty(window, 'orientation', { configurable: true, get: () => angle });
+  window.__setAngle = (next) => { angle = next; window.dispatchEvent(new Event('orientationchange')); };
+})();
+"""
+
+
 async def open_app(context, url, settings):
     merged = {**BASE_SETTINGS, **settings}
     await context.add_init_script(
@@ -89,6 +102,8 @@ async def open_app(context, url, settings):
     )
     await context.add_init_script(RECORD_STREAMS)
     page = await context.new_page()
+    size = page.viewport_size
+    await page.add_init_script(FAKE_ANGLE % (-90 if size["width"] > size["height"] else 0))
     errors = []
     page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
     page.on("console", lambda m: errors.append(f"console.error: {m.text}") if m.type == "error" else None)
@@ -199,13 +214,63 @@ def badge_matches_lens(badge, viewport, edge):
     cy = badge["y"] + badge["height"] / 2
     if edge == "top":
         return abs(cx - width / 2) < 6 and badge["y"] < 48
+    if edge == "bottom":
+        return abs(cx - width / 2) < 6 and badge["y"] + badge["height"] > height - 48
     if edge == "right":
         return abs(cy - height / 2) < 6 and badge["x"] + badge["width"] > width - 48
     return abs(cy - height / 2) < 6 and badge["x"] < 48
 
 
-async def shoot(page, out, checks, name="countdown"):
-    """찍기를 누르고 카운트다운 중 스크린샷, 촬영이 끝나 다음 화면으로 갈 때까지."""
+async def expect_badge(page, checks, selector, edge, where):
+    box = await page.locator(selector).bounding_box()
+    viewport = (page.viewport_size["width"], page.viewport_size["height"])
+    checks.expect(
+        box is not None and badge_matches_lens(box, viewport, edge),
+        f"{where}: '여기를 봐요!' 가 렌즈 쪽 화면 가장자리({edge})에 없음: {box} / 뷰포트 {viewport}",
+    )
+    return box
+
+
+async def overlaps_visible(page, badge, selector):
+    """배지가 덮은, 눈에 보이는 요소의 번호들."""
+    covered = []
+    items = page.locator(selector)
+    for index in range(await items.count()):
+        item = items.nth(index)
+        if not await item.is_visible():
+            continue
+        box = await item.bounding_box()
+        if (
+            box is not None
+            and badge["x"] < box["x"] + box["width"]
+            and box["x"] < badge["x"] + badge["width"]
+            and badge["y"] < box["y"] + box["height"]
+            and box["y"] < badge["y"] + badge["height"]
+        ):
+            covered.append(index + 1)
+    return covered
+
+
+async def follow_check(page, checks):
+    """촬영 도중 iPad 를 반대로 돌려 세우면 배지가 렌즈를 따라 반대편으로 가야 합니다.
+    가로: 오른쪽(-90) → 왼쪽(90). 세로: 위(0) → 아래(180, 뒤집어 세움)."""
+    land = checks.tag.startswith("land")
+    home, flipped, edge = (-90, 90, "left") if land else (0, 180, "bottom")
+    await page.evaluate("(angle) => window.__setAngle(angle)", flipped)
+    await page.wait_for_timeout(150)
+    badge = await expect_badge(page, checks, ".capture .look-here", edge, "반대로 돌려 세운 뒤")
+    if badge is not None:
+        for selector, name in ((".capture .filter-chip", "필터 칩"), (".capture .shoot", "찍기 버튼")):
+            covered = await overlaps_visible(page, badge, selector)
+            checks.expect(not covered, f"반대로 돌려 세운 뒤 배지가 {name} {covered} 을(를) 덮음")
+    await page.evaluate("(angle) => window.__setAngle(angle)", home)
+    await page.wait_for_timeout(150)
+    await expect_badge(page, checks, ".capture .look-here", "right" if land else "top", "다시 돌려 세운 뒤")
+
+
+async def shoot(page, out, checks, name="countdown", follow=False):
+    """찍기를 누르고 카운트다운 중 스크린샷, 촬영이 끝나 다음 화면으로 갈 때까지.
+    follow 면 도중에 기기를 반대로 돌려 세워 배지가 렌즈를 따라가는지도 봅니다."""
     await page.click("button:has-text('장 찍기')")
     await page.wait_for_timeout(1600)
     await snapshot(page, out, checks, name)
@@ -226,33 +291,18 @@ async def shoot(page, out, checks, name="countdown"):
     checks.expect(
         "찍는 중이에요" in (await page.locator(".capture .shoot").inner_text()), "촬영 버튼이 '찍는 중이에요' 가 아님"
     )
-    badge = await page.locator(".look-here").bounding_box()
-    viewport = (page.viewport_size["width"], page.viewport_size["height"])
-    # 기본값: 렌즈가 짧은 변에 있는 iPad 를 렌즈가 오른쪽으로 가게 세운 키오스크 — 가로 오른쪽, 세로 위.
+    # 렌즈가 짧은 변에 있는 iPad(자동 짐작의 기본) — 시계 방향으로 돌려 세운 가로(-90)는 오른쪽, 바로 세운 세로(0)는 위.
     edge = "right" if checks.tag.startswith("land") else "top"
-    checks.expect(
-        badge is not None and badge_matches_lens(badge, viewport, edge),
-        f"'여기를 봐요!' 가 렌즈 쪽 화면 가장자리({edge})에 없음: {badge} / 뷰포트 {viewport}",
-    )
+    badge = await expect_badge(page, checks, ".capture .look-here", edge, "촬영 중")
     checks.expect(
         not await page.locator(".topbar .step-dots").is_visible(), "촬영 중 배지 뒤에 진행 점이 남아 있음"
     )
     # 배지가 보이는 필터 칩을 덮으면 안 됩니다 — 가로에서 렌즈가 오른쪽이면 배지가 오른쪽 열 한가운데에 옵니다.
     if badge is not None:
-        chips = page.locator(".capture .filter-chip")
-        for index in range(await chips.count()):
-            chip = chips.nth(index)
-            if not await chip.is_visible():
-                continue
-            box = await chip.bounding_box()
-            overlaps = (
-                box is not None
-                and badge["x"] < box["x"] + box["width"]
-                and box["x"] < badge["x"] + badge["width"]
-                and badge["y"] < box["y"] + box["height"]
-                and box["y"] < badge["y"] + badge["height"]
-            )
-            checks.expect(not overlaps, f"'여기를 봐요!' 가 필터 칩 {index + 1}번을 덮음: {badge} / {box}")
+        covered = await overlaps_visible(page, badge, ".capture .filter-chip")
+        checks.expect(not covered, f"'여기를 봐요!' 가 필터 칩 {covered} 을(를) 덮음: {badge}")
+    if follow:
+        await follow_check(page, checks)
     await page.wait_for_selector(AFTER_SHOOT, timeout=60000)
 
 
@@ -387,7 +437,7 @@ async def run_default(browser, url, out, tag, width, height):
         page, errors = await open_app(context, url, {})
         await choose_to_camera(page, out, checks)
         await rotate_check(page, checks)
-        await shoot(page, out, checks)
+        await shoot(page, out, checks, follow=True)
         await swap_and_finish(page, out, checks)
     except Exception as caught:  # noqa: BLE001 — 어느 단계에서 멈췄는지 보고합니다
         checks.failures.append(f"[{tag}] 흐름 중단: {type(caught).__name__}: {str(caught)[:160]}")
@@ -491,6 +541,56 @@ async def run_exact(browser, url, out, tag, width, height):
     return checks
 
 
+async def lens_admin_check(page, out, checks):
+    """관리자의 렌즈 위치 칸 — 칸이 보이면 실제 자리에 표시가 뜨고, 렌즈 쪽을 누르면 그리로 옮겨 가며 바로
+    저장됩니다. 저장되는 값은 화면의 변이 아니라 기기의 변이라, 돌려 세워도 따라갑니다."""
+    land = checks.tag.startswith("land")
+    preview = ".admin .lens-preview .look-here"
+
+    async def stored_lens():
+        raw = await page.evaluate(f"() => localStorage.getItem({json.dumps(SETTINGS_KEY)})")
+        return json.loads(raw).get("lens")
+
+    # 표시는 렌즈 칸이 화면에 보이는 동안만 뜹니다(다른 칸을 가리지 않게). 세로 화면은 길어서 처음부터 보입니다.
+    group = await page.locator(".admin .lens-group").bounding_box()
+    if group is not None and group["y"] >= page.viewport_size["height"]:
+        checks.expect(await page.locator(preview).count() == 0, "렌즈 칸이 화면 밖인데도 미리보기 표시가 떠 있음")
+    await page.locator(".admin .lens-group").scroll_into_view_if_needed()
+    await page.wait_for_selector(preview, timeout=3000)
+    await expect_badge(page, checks, preview, "right" if land else "top", "관리자 미리보기(자동)")
+    pressed = page.locator(".admin .lens-pick button[aria-pressed='true']")
+    checks.expect(
+        await pressed.count() == 1 and (await pressed.inner_text()).strip() == ("오른쪽" if land else "위"),
+        "렌즈 칸에서 지금 자리의 단추가 눌린 모양이 아님",
+    )
+    await page.screenshot(path=str(out / f"{checks.tag}-admin-lens.png"))
+    # 화면 왼쪽을 누르면 표시가 왼쪽으로. 가로(-90)에서는 화면 왼쪽이 기기의 아래 변, 세로(0)에서는 왼쪽 변입니다.
+    await page.click(".admin .lens-pick button:has-text('왼쪽')")
+    await page.wait_for_timeout(150)
+    box = await expect_badge(page, checks, preview, "left", "관리자에서 왼쪽을 누른 뒤")
+    checks.expect(
+        await stored_lens() == ("bottom" if land else "left"),
+        f"누른 변이 기기 기준으로 바로 저장되지 않음: {await stored_lens()!r}",
+    )
+    if box is not None:
+        covered = await overlaps_visible(page, box, ".admin .lens-pick button")
+        checks.expect(not covered, f"미리보기 표시가 렌즈 단추 {covered} 을(를) 덮음")
+    await page.screenshot(path=str(out / f"{checks.tag}-admin-lens-left.png"))
+    # 반대로 돌려 세우면 표시도 반대편(오른쪽)으로 — 가로는 90, 세로는 180.
+    await page.evaluate("(angle) => window.__setAngle(angle)", 90 if land else 180)
+    await page.wait_for_timeout(150)
+    await expect_badge(page, checks, preview, "right", "관리자에서 맞춘 뒤 반대로 돌려 세움")
+    await page.evaluate("(angle) => window.__setAngle(angle)", -90 if land else 0)
+    await page.click(".admin button:has-text('자동으로 되돌리기')")
+    await page.wait_for_timeout(150)
+    await expect_badge(page, checks, preview, "right" if land else "top", "자동으로 되돌린 뒤")
+    checks.expect(await stored_lens() == "auto", f"자동으로 되돌린 값이 저장되지 않음: {await stored_lens()!r}")
+    checks.expect(
+        await page.locator(".admin button:has-text('자동으로 되돌리기')").count() == 0,
+        "자동인데도 '자동으로 되돌리기' 단추가 남아 있음",
+    )
+
+
 async def run_idle_admin(browser, url, out, tag, width, height):
     """고르는 화면 유휴 초기화 + 관리자 화면(보정 선택 칩, 샘플 인화물 보기)."""
     checks = Checks(f"{tag}-idle")
@@ -514,11 +614,8 @@ async def run_idle_admin(browser, url, out, tag, width, height):
         checks.expect(
             await page.locator(".admin:has-text('손님에게 보여줄 필터')").count() == 1, "관리자에 필터 선택이 없음"
         )
-        for label in ("가로로 세웠을 때", "세로로 세웠을 때"):
-            checks.expect(
-                await page.locator(f".admin:has-text('{label}')").count() == 1, f"관리자에 렌즈 위치 '{label}' 줄이 없음"
-            )
         await snapshot(page, out, checks, "admin", one_screen=False)
+        await lens_admin_check(page, out, checks)
         # 숫자 칸을 비운 채 저장 — 0 이 그대로 저장되면 인쇄 매수 0(빈 인쇄)·카운트다운 0 이 됩니다.
         # 저장하는 순간 범위 안 값으로 다듬어지고, 칸에도 그 값이 되돌아와 보여야 합니다.
         copies = page.locator(".admin label:has-text('인쇄 매수') input")

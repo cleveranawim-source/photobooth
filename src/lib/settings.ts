@@ -1,4 +1,4 @@
-import type { CamEdge, CamEdges, Settings } from "../types";
+import type { LensSetting, Settings } from "../types";
 import { DEFAULT_FRAME, FRAMES } from "../config/frames";
 import { DEFAULT_LAYOUT, LAYOUTS } from "../config/layouts";
 import { FILTERS } from "../config/filters";
@@ -11,10 +11,9 @@ export const DEFAULT_SETTINGS: Settings = {
   caption: "오늘, 참 좋다",
   copies: 1,
   shootCount: 6,
-  // 이 키오스크의 iPad 는 렌즈가 짧은 변에 있는 기종(2021년까지의 Pro·Air·일반 iPad)을 렌즈가 오른쪽으로
-  // 가게 가로로 세워 씁니다 — 가로 오른쪽, 세로 위. 렌즈가 긴 변에 있는 2022년 이후 기종(10세대·Air M2/M3·
-  // Pro M4)은 반대로 가로 위, 세로 옆이라 관리자가 바꿔 둡니다. 실기기에서 확인한 값입니다(2026-11-01).
-  camEdges: { landscape: "right", portrait: "top" },
+  // 렌즈 위치는 기기를 보고 짐작하고, 돌려 세운 방향은 그때그때 읽습니다(lib/lens). 짐작이 틀린 기기는
+  // 관리자가 렌즈 쪽을 한 번 눌러 맞춥니다.
+  lens: "auto",
   countdown: 5,
   idleSeconds: 90,
   enabledFrames: [],
@@ -43,26 +42,13 @@ const clampNumber = (value: unknown, min: number, max: number, fallback: number)
 const keepKnown = (value: unknown, known: string[]) =>
   Array.isArray(value) ? value.filter((item): item is string => known.includes(item as string)) : [];
 
-const isCamEdge = (value: unknown): value is CamEdge =>
-  value === "top" || value === "left" || value === "right";
-
 /**
- * 방향별 렌즈 위치. 예전 저장본은 `camEdge` 하나뿐인데, 그때 관리자 설명이 "가로 거치" 기준이었으므로
- * 가로 값으로 옮기고 세로는 기본값(위)을 씁니다.
+ * 렌즈 위치. 예전 저장본의 `camEdge`·`camEdges`(가로·세로별 화면의 변)는 읽지 않습니다 — 어느 쪽으로 돌려
+ * 세우고 고른 값인지 남아 있지 않아 기기 기준으로 옮길 수 없고, 그때그때의 기본값이 그대로 저장된 것인지
+ * 일부러 고른 것인지도 가릴 수 없습니다. 그런 저장본은 "자동"에서 다시 시작합니다.
  */
-function readCamEdges(saved: Record<string, unknown>): CamEdges {
-  const fallback = DEFAULT_SETTINGS.camEdges;
-  const edges = saved.camEdges;
-  if (edges && typeof edges === "object") {
-    const { landscape, portrait } = edges as Record<string, unknown>;
-    return {
-      landscape: isCamEdge(landscape) ? landscape : fallback.landscape,
-      portrait: isCamEdge(portrait) ? portrait : fallback.portrait,
-    };
-  }
-  if (isCamEdge(saved.camEdge)) return { landscape: saved.camEdge, portrait: fallback.portrait };
-  return { ...fallback };
-}
+const isLensSetting = (value: unknown): value is LensSetting =>
+  value === "auto" || value === "top" || value === "right" || value === "bottom" || value === "left";
 
 /**
  * 저장된 값을 지금 앱의 설정 모양으로 맞춥니다. 앱을 업데이트해 프레임·레이아웃이 바뀌어도
@@ -79,7 +65,7 @@ export function normalizeSettings(saved: Record<string, unknown>): Settings {
     caption: typeof s.caption === "string" ? s.caption.slice(0, 24) : DEFAULT_SETTINGS.caption,
     copies: clampNumber(s.copies, 1, 10, DEFAULT_SETTINGS.copies),
     shootCount: clampNumber(s.shootCount, 1, 8, DEFAULT_SETTINGS.shootCount),
-    camEdges: readCamEdges(saved),
+    lens: isLensSetting(s.lens) ? s.lens : DEFAULT_SETTINGS.lens,
     countdown: clampNumber(s.countdown, 3, 10, DEFAULT_SETTINGS.countdown),
     idleSeconds: clampNumber(s.idleSeconds, 20, 600, DEFAULT_SETTINGS.idleSeconds),
     enabledFrames: keepKnown(s.enabledFrames, frameKeys),

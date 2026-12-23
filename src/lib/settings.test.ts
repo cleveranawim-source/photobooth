@@ -16,19 +16,20 @@ describe("visibleFilters", () => {
   });
 });
 
-describe("normalizeSettings — 렌즈 위치는 방향마다", () => {
-  it("기본값: 가로는 오른쪽, 세로는 위 (짧은 변에 렌즈가 있는 iPad 를 렌즈가 오른쪽으로 가게 세운 키오스크)", () => {
-    expect(normalizeSettings({}).camEdges).toEqual({ landscape: "right", portrait: "top" });
+describe("normalizeSettings — 렌즈 위치", () => {
+  it("기본값은 자동(기기를 보고 짐작)", () => {
+    expect(normalizeSettings({}).lens).toBe("auto");
   });
 
-  it("예전 camEdge 하나만 저장돼 있으면 가로 값으로 옮기고 세로는 기본", () => {
-    expect(normalizeSettings({ camEdge: "left" }).camEdges).toEqual({ landscape: "left", portrait: "top" });
+  it("관리자가 고른 변은 그대로, 모르는 값은 자동으로", () => {
+    expect(normalizeSettings({ lens: "bottom" }).lens).toBe("bottom");
+    expect(normalizeSettings({ lens: "middle" }).lens).toBe("auto");
   });
 
-  it("새 모양은 그대로, 모르는 값만 기본으로", () => {
-    expect(normalizeSettings({ camEdges: { landscape: "bottom", portrait: "left" } }).camEdges).toEqual({
-      landscape: "right",
-      portrait: "left",
-    });
+  it("예전 저장본의 가로·세로별 값(camEdge·camEdges)은 읽지 않고 자동에서 다시 시작", () => {
+    expect(normalizeSettings({ camEdge: "left" }).lens).toBe("auto");
+    const next = normalizeSettings({ camEdges: { landscape: "top", portrait: "right" } });
+    expect(next.lens).toBe("auto");
+    expect("camEdges" in next).toBe(false);
   });
 });
