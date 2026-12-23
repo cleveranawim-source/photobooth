@@ -45,6 +45,8 @@ label {
   /* 보조 텍스트. 이전 #5b7f9c 는 배경 위 3.86:1 로 WCAG AA(4.5:1)에 못 미쳤습니다 → 5.5:1 */
   --sub: #47657f;
   --accent: #ff9f1c;
+  /* 누르고 있는 동안의 주황 — 버튼이 눌린 만큼 어두워집니다. */
+  --accent-deep: #f08a00;
   /* 주황 위 흰 글씨는 대비가 2:1 정도라 읽기 어렵습니다 — 진한 남색을 얹습니다(약 5.6:1). */
   --on-accent: #123a5c;
   /* 강조색을 '글자'로 쓸 때. --accent 를 그대로 쓰면 배경 위 1.87:1 로 사실상 안 읽힙니다. */
@@ -54,13 +56,33 @@ label {
   /* 고르지 않은 칩·카드의 테두리. 칩이 --surface 위에 놓일 때 테두리가 없으면
      배경과 같은 색이라 아예 안 보입니다. */
   --edge: rgba(18, 58, 92, 0.18);
+  /* 가장 가는 선 — 흰 면이 바탕과 만나는 자리만 살짝 잡아 줍니다. */
+  --hair: rgba(18, 58, 92, 0.1);
+  /* 화면 좌우 여백. 옆으로 넘기는 줄(프레임)이 이 여백까지 뚫고 나가야 해서 이름을 붙여 둡니다. */
+  --pad-x: clamp(16px, 3vw, 40px);
+
+  /* 이 앱의 화면은 "책상 위에 놓인 인화지"입니다. 테두리 선 대신 그림자 두 겹으로 물건을 띄웁니다 —
+     종이가 책상에 닿는 좁고 진한 그림자와, 멀리 퍼지는 옅은 그림자. 검정이 아니라 글자색(남색)을
+     섞어 하늘색 바탕과 한 톤으로 가라앉힙니다. */
+  --paper-shadow: 0 1px 1px rgba(18, 58, 92, 0.1), 0 3px 6px rgba(18, 58, 92, 0.1),
+    0 24px 38px -20px rgba(18, 58, 92, 0.4);
+  /* 집어 든 종이 — 책상에서 떨어진 만큼 그림자가 멀어지고 넓어집니다. */
+  --paper-shadow-up: 0 2px 3px rgba(18, 58, 92, 0.08), 0 10px 18px rgba(18, 58, 92, 0.1),
+    0 44px 60px -24px rgba(18, 58, 92, 0.46);
+  /* 버튼·패널처럼 종이가 아닌 흰 면 — 훨씬 낮게 깔립니다. */
+  --panel-shadow: 0 1px 2px rgba(18, 58, 92, 0.07), 0 10px 22px -14px rgba(18, 58, 92, 0.3);
+  /* 종이를 집어 들 때의 움직임 — 살짝 튀어 오르다 멈춥니다. */
+  --lift: 0.2s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+
   min-height: 100vh;
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 18px clamp(16px, 3vw, 40px) 28px;
-  background: var(--paper);
+  padding: 18px var(--pad-x) 28px;
+  /* 위에서 조명이 떨어지는 책상 — 가운데 위가 가장 밝고 가장자리로 갈수록 한 톤 가라앉습니다.
+     거의 안 보이는 차이지만, 이게 있어야 흰 인화지가 바탕에서 떠 보입니다. */
+  background: radial-gradient(125% 85% at 50% 0%, #f6fbff 0%, var(--paper) 52%, #dfeefb 100%);
   color: var(--ink);
   /* 장식 요소가 뷰포트 밖으로 나가도 입력 포커스 시 화면이 가로로 밀리지 않게 잘라냅니다.
      (hidden 이 아니라 clip 이어야 스크롤 컨테이너가 생기지 않습니다) */
@@ -72,6 +94,24 @@ label {
   height: 100vh;
   height: 100dvh;
   min-height: 0;
+}
+
+/* 화면이 바뀔 때 뚝 끊기지 않게 아주 짧게 나타납니다. **투명도만** 바꿉니다 — 위치(transform)를
+   건드리면 그 안의 화면 고정 요소('여기를 봐요!' 배지·꾸미기 시트)가 화면이 아니라 이 상자 기준으로 놓입니다. */
+.shape,
+.frame-screen,
+.capture,
+.swap,
+.result,
+.admin,
+.admin-gate {
+  animation: screen-in 0.16s ease-out;
+}
+
+@keyframes screen-in {
+  from {
+    opacity: 0;
+  }
 }
 
 /* ── 공용 컨트롤 ───────────────────────────────────────────── */
@@ -101,10 +141,13 @@ button:focus-visible {
   *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
+    animation-delay: 0s !important;
     transition-duration: 0.01ms !important;
   }
 }
 
+/* 주 버튼 — 사진관 기계의 큼직한 누름 버튼. 아래쪽에 한 겹 짙은 띠가 있어 두께가 느껴지고,
+   누르면 그 두께만큼 내려앉습니다. */
 .primary-button {
   display: inline-flex;
   align-items: center;
@@ -116,11 +159,15 @@ button:focus-visible {
   color: var(--on-accent);
   font-size: 19px;
   font-weight: 800;
-  transition: transform 0.12s ease;
+  letter-spacing: -0.01em;
+  box-shadow: inset 0 -4px 0 rgba(154, 79, 0, 0.2), 0 16px 26px -16px rgba(240, 138, 0, 0.95);
+  transition: transform 0.1s ease, background-color 0.1s ease, box-shadow 0.1s ease;
 }
 
 .primary-button:active:not(:disabled) {
-  transform: scale(0.97);
+  transform: translateY(2px);
+  background: var(--accent-deep);
+  box-shadow: inset 0 -1px 0 rgba(154, 79, 0, 0.2), 0 6px 12px -8px rgba(240, 138, 0, 0.9);
 }
 
 .primary-button svg {
@@ -135,6 +182,7 @@ button:focus-visible {
   background: transparent;
   border: 2px solid var(--ink);
   color: var(--ink);
+  box-shadow: none;
 }
 
 /* 되돌릴 수 없는 동작 앞의 한 번 더 묻기 */
@@ -153,22 +201,31 @@ button:focus-visible {
   color: var(--ink);
 }
 
+/* 보조 버튼 — 반쯤 비치는 흰 알약. 주황 버튼과 겨루지 않게 낮게 깔립니다. */
 .ghost-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 12px 22px;
+  min-height: 44px;
+  padding: 10px 20px;
   border-radius: 999px;
-  border: 1.5px solid var(--edge);
-  color: var(--sub);
+  border: 1px solid var(--hair);
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--ink);
   font-size: 15px;
   font-weight: 700;
+  transition: background-color 0.12s ease;
+}
+
+.ghost-button:active:not(:disabled) {
+  background: var(--surface);
 }
 
 .ghost-button svg {
   width: 17px;
   height: 17px;
+  color: var(--sub);
 }
 
 .text-field {
@@ -207,6 +264,7 @@ button:focus-visible {
   color: var(--ink);
   font-size: 15px;
   font-weight: 700;
+  box-shadow: var(--panel-shadow);
 }
 
 /* ── 상단 바 ───────────────────────────────────────────────── */
@@ -226,7 +284,7 @@ button:focus-visible {
   justify-self: center;
 }
 
-/* 촬영 중엔 진행 점을 숨깁니다 — 렌즈가 위면 '여기를 봐요!' 가 바로 그 자리(화면 위 가운데)에 옵니다. */
+/* 촬영 중엔 진행 표시를 숨깁니다 — 렌즈가 위면 '여기를 봐요!' 가 바로 그 자리(화면 위 가운데)에 옵니다. */
 .topbar.shooting .step-dots {
   visibility: hidden;
 }
@@ -239,96 +297,255 @@ button:focus-visible {
   padding: 6px 0;
 }
 
-/* 고르는 화면의 진행 점 — 모양·프레임·촬영 세 단계 */
+/* 고르는 화면의 진행 표시 — 번호 동그라미와 이름, 사이를 잇는 짧은 선.
+   지나온 단계는 채워지고, 지금 단계만 남색으로 또렷합니다. */
 .step-dots {
   display: flex;
   align-items: center;
-  gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .step-dots li {
-  width: 10px;
-  height: 10px;
-  border-radius: 5px;
-  background: var(--mat);
-  transition: width 0.2s ease, background-color 0.2s ease;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--sub);
+  white-space: nowrap;
 }
 
-.step-dots li.on {
-  width: 28px;
+/* 단계 사이의 선은 뒤 단계가 들고 있습니다 — 그 단계에 이르렀으면(지금·지남) 선도 진해집니다. */
+.step-dots li + li::before {
+  content: "";
+  width: 30px;
+  height: 2px;
+  margin: 0 12px 0 4px;
+  border-radius: 1px;
+  background: var(--mat);
+}
+
+.step-dots li.on::before,
+.step-dots li.done::before {
   background: var(--ink);
 }
 
-/* ── 시작 ──────────────────────────────────────────────────── */
-/* 고르는 건 아무것도 없습니다. 제목, 버튼 하나, 그리고 "이런 게 나와요" 샘플. */
-.start {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 18px;
-  text-align: center;
-  padding-bottom: 4vh;
+.step-num {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px var(--mat);
+  font-size: 13px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
 }
 
+.step-dots li.done .step-num {
+  background: var(--mat);
+  box-shadow: none;
+  color: var(--ink);
+}
+
+.step-dots li.on {
+  color: var(--ink);
+  font-weight: 800;
+}
+
+.step-dots li.on .step-num {
+  background: var(--ink);
+  box-shadow: none;
+  color: #fff;
+}
+
+/* ── 시작 ──────────────────────────────────────────────────── */
+/* 고르는 건 아무것도 없습니다. 주인공은 책상에 펼쳐 놓은 인화물 석 장이고, 그 옆에 제목과 버튼 하나.
+   가로: 글·버튼이 왼쪽, 사진이 오른쪽. 세로: 사진이 위, 글·버튼이 아래(맨 아래 '세로 모드' 참고). */
+.start {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  align-items: center;
+  gap: clamp(16px, 3.6vw, 52px);
+  padding: 0 clamp(8px, 3vw, 44px) 3vh;
+}
+
+/* 보여 줄 인화물이 없을 때(프레임이 하나도 안 켜진 드문 경우)는 가운데 한 덩어리로. */
+.start--bare {
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  text-align: center;
+}
+
+.start-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+  min-width: 0;
+}
+
+.start--bare .start-copy {
+  align-items: center;
+}
+
+/* 제목은 이 화면에서 가장 큰 글자 — 자간을 바짝 조여 한 덩어리로 읽히게 합니다. 길면 낱말 단위로 줄이 바뀝니다. */
 .start .brand {
-  font-size: clamp(44px, 6vw, 72px);
+  font-size: clamp(50px, 7.2vw, 98px);
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  line-height: 1.04;
+}
+
+.start .brand-tagline {
+  margin: 0 0 0 4px;
+  font-size: 17px;
 }
 
 .start-button {
-  margin-top: 10px;
-  padding: 26px 60px;
-  font-size: 36px;
-  min-height: 96px;
-  box-shadow: 0 16px 36px -14px rgba(255, 159, 28, 0.9);
+  margin-top: 24px;
+  padding: 26px 54px;
+  font-size: 34px;
+  min-height: 100px;
+  box-shadow: inset 0 -6px 0 rgba(154, 79, 0, 0.2), 0 26px 38px -22px rgba(240, 138, 0, 0.95);
+}
+
+.start-button:active:not(:disabled) {
+  transform: translateY(4px);
+  box-shadow: inset 0 -2px 0 rgba(154, 79, 0, 0.2), 0 10px 16px -10px rgba(240, 138, 0, 0.9);
 }
 
 .start-button svg {
-  width: 40px;
-  height: 40px;
+  width: 38px;
+  height: 38px;
 }
 
 .start .error {
   max-width: 40ch;
 }
 
+/* 인화물 석 장 — 방금 뽑아 책상에 툭 놓은 것처럼 부채꼴로 겹칩니다. 맨 앞이 오늘의 첫 프레임.
+   자리는 장마다 변수 셋(가로 밀기 --dx · 세로 밀기 --dy · 기울기 --rot)으로 정하고, 밀기는 사진 폭·높이의 %라
+   화면 크기가 달라져도 겹침 정도가 같습니다. */
 .start-samples {
-  display: flex;
-  gap: 18px;
-  margin-top: 22px;
-  justify-content: center;
+  position: relative;
+  align-self: stretch;
+  min-height: min(70vh, 640px);
+  cursor: pointer;
 }
 
 .start-samples img {
-  height: clamp(150px, 24vh, 220px);
+  position: absolute;
+  left: 50%;
+  top: 50%;
   width: auto;
-  border-radius: 6px;
-  border: 1px solid var(--edge);
-  box-shadow: 0 18px 30px -18px rgba(18, 58, 92, 0.5);
+  height: auto;
+  max-width: 50%;
+  max-height: 82%;
+  border-radius: 3px;
+  box-shadow: var(--paper-shadow);
+  transform: translate(-50%, -50%) translate(var(--dx, 0%), var(--dy, 0%)) rotate(var(--rot, 0deg));
+  /* 화면에 들어올 때 한 번, 아래에서 미끄러져 와 제자리에 놓입니다. 이 앱에서 스스로 움직이는 건 이것 하나입니다. */
+  animation: deal-in 0.62s cubic-bezier(0.2, 0.9, 0.3, 1) backwards;
+}
+
+@keyframes deal-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) translate(var(--dx, 0%), calc(var(--dy, 0%) + 16%))
+      rotate(calc(var(--rot, 0deg) * 0.25)) scale(0.97);
+  }
+}
+
+.start-samples .sample-0 {
+  --rot: -2deg;
+  z-index: 3;
+}
+
+.start-samples .sample-1 {
+  --dx: -47%;
+  --dy: 3%;
+  --rot: -11deg;
+  z-index: 2;
+  animation-delay: 0.09s;
+}
+
+.start-samples .sample-2 {
+  --dx: 47%;
+  --dy: 5%;
+  --rot: 9deg;
+  z-index: 1;
+  animation-delay: 0.18s;
+}
+
+/* 두 장뿐이면 좌우로 나눠 겹칩니다. */
+.start-samples[data-count="2"] .sample-0 {
+  --dx: -24%;
+  --rot: -5deg;
+}
+
+.start-samples[data-count="2"] .sample-1 {
+  --dx: 30%;
+  --dy: 4%;
+  --rot: 7deg;
+}
+
+/* 가로로 긴 인화물(가로 4컷 띠)은 옆이 아니라 위아래로 겹칩니다. */
+.start-samples.wide img {
+  max-width: 82%;
+  max-height: 44%;
+}
+
+.start-samples.wide .sample-1 {
+  --dx: -5%;
+  --dy: -66%;
+  --rot: -6deg;
+}
+
+.start-samples.wide .sample-2 {
+  --dx: 4%;
+  --dy: 66%;
+  --rot: 5deg;
+}
+
+.start-samples.wide[data-count="2"] .sample-0 {
+  --dx: -3%;
+  --dy: -34%;
+  --rot: -4deg;
+}
+
+.start-samples.wide[data-count="2"] .sample-1 {
+  --dx: 3%;
+  --dy: 38%;
+  --rot: 4deg;
 }
 
 /* 고르는 화면 공통 질문 — 화면마다 하나 */
 .ask {
-  margin: 4px 0 18px;
+  margin: 6px 0 14px;
   font-size: clamp(28px, 3.4vw, 40px);
-  font-weight: 900;
-  letter-spacing: -0.02em;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
   text-align: center;
 }
 
 .ask small {
   display: block;
-  margin-top: 4px;
+  margin-top: 6px;
   font-size: 17px;
-  font-weight: 500;
+  font-weight: 400;
+  letter-spacing: -0.01em;
   color: var(--sub);
 }
 
 /* ── 모양 ──────────────────────────────────────────────────── */
+/* 카드가 아니라 빈 인화지 넉 장을 책상에 늘어놓습니다. 넷 다 같은 4×6 인화지라 같은 배율(--inch)로
+   그립니다 — 세운 종이 셋과 눕힌 종이 하나. 종이 아래 이름과 한 줄 설명. 누르면 종이를 집어 듭니다. */
 .shape {
   flex: 1;
   display: flex;
@@ -337,44 +554,55 @@ button:focus-visible {
 }
 
 .shape-list {
+  /* 화면 1인치 = 용지 1인치에 해당하는 화면 px. 세운 종이 셋(폭 4인치)과 눕힌 종이 하나(폭 6인치)가
+     한 줄에 넉넉히 놓이는 크기 — 칸을 똑같이 넷으로 나누지 않고, 종이 폭만큼만 자리를 줍니다. */
+  --inch: min(4vw, 7.4vh);
   flex: 1;
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 22px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-evenly;
+  align-items: flex-start;
   align-content: center;
+  gap: 10px 0;
+  padding-bottom: 3vh;
 }
 
 .shape-card {
+  flex: 0 0 auto;
+  width: min-content;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 16px;
-  min-height: 360px;
-  padding: 28px 16px 24px;
-  border-radius: 24px;
-  border: 3px solid var(--edge);
-  background: var(--surface);
+  gap: 6px;
+  padding: 22px 6px 22px;
+  border-radius: 28px;
   text-align: center;
-}
-
-.shape-card:active {
-  border-color: var(--accent);
+  white-space: nowrap;
 }
 
 .shape-card strong {
-  font-size: 24px;
+  font-size: 23px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
 }
 
 .shape-card small {
-  margin-top: -8px;
-  font-size: 16px;
+  font-size: 15.5px;
+  line-height: 1.4;
   color: var(--sub);
 }
 
+/* 종이 자리 — 세운 종이 높이(6인치)로 맞춰 두어, 눕힌 종이가 와도 이름 줄이 같은 높이에 섭니다. */
 .shape-card .shape-slot {
-  height: 180px;
-  color: var(--ink);
+  width: 100%;
+  height: calc(var(--inch) * 6);
+  margin-bottom: 22px;
+}
+
+.shape-card:active .layout-shape {
+  transform: translateY(-10px) rotate(-1.5deg);
+  box-shadow: var(--paper-shadow-up);
 }
 
 /* ── 프레임 ────────────────────────────────────────────────── */
@@ -390,70 +618,121 @@ button:focus-visible {
   margin-bottom: 12px;
 }
 
-/* 큰 카드를 옆으로 넘기며 고릅니다. 고른 모양으로 그린 실제 인화물 미리보기. */
+/* 인화물을 책상에 한 줄로 늘어놓고 옆으로 넘깁니다. 고른 모양으로 그린 실제 인화물 미리보기.
+   줄은 화면 좌우 여백을 뚫고 가장자리까지 갑니다 — 여백 안에서 잘리면 "여기서 끝"으로 보여
+   옆에 더 있다는 걸 놓칩니다. 첫 장은 다른 화면의 왼쪽 여백 선에 맞춰 섭니다. */
 .frame-scroll {
+  /* 인화물 한 장의 높이. 세운 4×6 기준. */
+  --print-h: min(52vh, 460px);
   flex: 1;
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: 30px;
   overflow-x: auto;
-  padding: 8px 4px 16px;
+  margin-inline: calc(-1 * var(--pad-x));
+  padding: 22px var(--pad-x) 26px;
+  scroll-padding-inline: var(--pad-x);
   scroll-snap-type: x mandatory;
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
+}
+
+/* 눕힌 인화물(가로 4컷 띠) — 폭이 1.5배라 높이를 낮춰 두 장 가까이 보이게. */
+.frame-scroll.wide {
+  --print-h: min(34vh, 300px);
+  gap: 34px;
 }
 
 .frame-scroll::-webkit-scrollbar {
   display: none;
 }
 
+/* 폭은 인화물이 정합니다(min-content) — 이름·설명이 길면 사진 폭 안에서 줄이 바뀝니다. */
 .frame-pick {
-  position: relative;
-  flex: 0 0 300px;
-  scroll-snap-align: center;
+  flex: 0 0 auto;
+  width: min-content;
+  scroll-snap-align: start;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
-  padding: 18px 14px 16px;
-  border-radius: 24px;
-  border: 3px solid var(--edge);
-  background: var(--surface);
+  gap: 4px;
+  padding: 0;
   text-align: center;
 }
 
-.frame-pick:active {
-  border-color: var(--accent);
-}
-
 .frame-pick strong {
-  font-size: 22px;
+  font-size: 21px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
 }
 
 .frame-pick small {
-  margin-top: -6px;
   font-size: 15px;
+  line-height: 1.4;
   color: var(--sub);
 }
 
 .frame-pick-thumb {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  height: min(400px, 46vh);
+  position: relative;
+  display: block;
+  margin-bottom: 16px;
+  transition: transform var(--lift);
 }
 
 .frame-pick .layout-thumb {
-  max-width: 100%;
-  max-height: 100%;
+  display: block;
+  width: auto;
+  height: var(--print-h);
+  max-width: none;
+  max-height: none;
+  border: 0;
+  border-radius: 3px;
+  box-shadow: var(--paper-shadow);
+  transition: box-shadow var(--lift);
 }
 
+.frame-pick:active:not(:disabled) .frame-pick-thumb {
+  transform: translateY(-10px);
+}
+
+.frame-pick:active:not(:disabled) .layout-thumb {
+  box-shadow: var(--paper-shadow-up);
+}
+
+/* 꼬리표 — 사진 오른쪽 위 귀퉁이에 비스듬히 붙인 스티커. */
 .frame-pick .event-badge {
-  top: 12px;
-  right: 12px;
+  top: -11px;
+  right: -14px;
+  padding: 5px 13px;
   font-size: 14px;
-  padding: 4px 12px;
+  transform: rotate(6deg);
+  box-shadow: 0 6px 10px -5px rgba(154, 79, 0, 0.7);
+}
+
+/* 넘기는 줄의 위치 — 숨긴 스크롤바 대신. 남색 토막이 지금 보이는 구간입니다. */
+.frame-track {
+  position: relative;
+  flex: 0 0 auto;
+  align-self: center;
+  width: min(300px, 42vw);
+  height: 6px;
+  margin-bottom: 8px;
+  border-radius: 3px;
+  background: var(--mat);
+  overflow: hidden;
+}
+
+.frame-track[hidden] {
+  display: none;
+}
+
+.frame-track span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 3px;
+  background: var(--ink);
 }
 
 /* ── 공용 조각(여러 화면이 씀) ─────────────────────────────── */
@@ -484,19 +763,45 @@ button:focus-visible {
   color: var(--sub);
 }
 
-/* 모양 실루엣 — 색·장식 없이 칸 배치만. 고른 카드는 남색으로 진해집니다. */
 .shape-slot {
   display: flex;
   align-items: center;
   justify-content: center;
   height: 84px;
-  color: var(--sub);
 }
 
+/* 빈 인화지 — 흰 종이와 그림자는 여기서, 사진 칸과 자르는 선은 SVG 가 그립니다(Previews.LayoutShape).
+   크기는 용지 인치(--pw·--ph, 컴포넌트가 넣어 줌) × 화면 배율(--inch). */
 .layout-shape {
-  height: 100%;
-  width: auto;
-  max-width: 100%;
+  flex: 0 0 auto;
+  width: calc(var(--pw, 4) * var(--inch, 30px));
+  height: calc(var(--ph, 6) * var(--inch, 30px));
+  border-radius: 3px;
+  background: var(--surface);
+  box-shadow: var(--paper-shadow);
+  transition: transform var(--lift), box-shadow var(--lift);
+}
+
+.shape-cell {
+  fill: var(--mat);
+}
+
+.shape-cut line {
+  fill: none;
+  stroke: var(--sub);
+  stroke-width: 7;
+  stroke-linecap: round;
+  stroke-dasharray: 26 30;
+  opacity: 0.5;
+}
+
+.shape-cut circle,
+.shape-cut path {
+  fill: none;
+  stroke: var(--sub);
+  stroke-width: 9;
+  stroke-linecap: round;
+  opacity: 0.7;
 }
 
 .layout-thumb {
@@ -528,21 +833,24 @@ button:focus-visible {
   background: var(--accent);
   color: var(--on-accent);
   font-size: 12px;
-  font-weight: 900;
+  font-weight: 800;
+  line-height: 1.5;
 }
 
+/* 고른 것은 주황이 아니라 남색입니다 — 주황은 "지금 누를 것"(찍기·인쇄)에만 씁니다. */
 .frame-chip {
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 9px 15px 9px 10px;
   border-radius: 999px;
-  border: 2px solid var(--edge);
+  border: 1.5px solid var(--edge);
   background: var(--surface);
 }
 
 .frame-chip.selected {
-  border-color: var(--accent);
+  border-color: var(--ink);
+  box-shadow: inset 0 0 0 1.5px var(--ink);
 }
 
 /* 글 묶음(이름·설명)만 세로로 쌓습니다. 예전엔 색 견본(.frame-swatch)까지 이 규칙에 걸려
@@ -584,7 +892,7 @@ button:focus-visible {
   /* 터치 영역 44px 확보(애플 권장) — 이전 40px 은 조금 모자랐습니다. */
   padding: 12px 18px;
   border-radius: 999px;
-  border: 2px solid var(--edge);
+  border: 1.5px solid var(--edge);
   background: var(--surface);
   font-size: 14px;
   font-weight: 700;
@@ -592,8 +900,9 @@ button:focus-visible {
 }
 
 .pill.selected {
-  border-color: var(--accent);
-  color: var(--accent-ink);
+  border-color: var(--ink);
+  background: var(--ink);
+  color: #fff;
 }
 
 /* ── 촬영 화면 ─────────────────────────────────────────────── */
@@ -603,7 +912,7 @@ button:focus-visible {
 .capture {
   flex: 1;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 320px;
+  grid-template-columns: minmax(0, 1fr) 332px;
   gap: 28px;
   min-height: 0;
 }
@@ -643,7 +952,9 @@ button:focus-visible {
 }
 
 .capture-head .status-lead {
-  font-size: 24px;
+  font-size: 26px;
+  letter-spacing: -0.02em;
+  line-height: 1.3;
 }
 
 .shot-count {
@@ -831,6 +1142,7 @@ button:focus-visible {
   font-size: 17px;
   font-weight: 800;
   white-space: nowrap;
+  box-shadow: 0 10px 18px -10px rgba(240, 138, 0, 0.9);
   animation: pulse 1.4s ease-in-out infinite;
 }
 
@@ -922,13 +1234,14 @@ button:focus-visible {
 }
 
 /* 필터 고르기 — 줄을 바꿔 전부 보입니다(넘겨야 보이는 칩은 키오스크에서 없는 것과 같습니다).
-   칩마다 실제 엔진으로 입힌 얼굴 썸네일이 있어 이름을 몰라도 고를 수 있습니다. 촬영·완성 화면 공용. */
+   칩마다 실제 엔진으로 입힌 썸네일이 있어 이름을 몰라도 고를 수 있습니다. 촬영·완성 화면 공용.
+   상자를 두르지 않고 동그란 견본과 이름만 둡니다 — 사진 앱의 필터 줄처럼, 견본이 곧 버튼입니다. */
 .filter-bar {
   display: flex;
-  gap: 8px;
+  gap: 10px 6px;
   flex-wrap: wrap;
   max-width: 100%;
-  padding: 4px 4px;
+  padding: 4px 0;
 }
 
 .filter-chip {
@@ -937,41 +1250,53 @@ button:focus-visible {
   flex-direction: column;
   align-items: center;
   gap: 5px;
-  min-width: 70px;
-  padding: 6px 8px 8px;
-  border-radius: 14px;
-  border: 2px solid var(--edge);
-  background: var(--surface);
+  width: 76px;
+  padding: 4px 0 0;
+  border-radius: 16px;
   font-size: 13.5px;
   font-weight: 700;
   white-space: nowrap;
 }
 
+/* 견본은 흰 테를 두른 동그란 스티커 — 바탕에서 살짝 떠 있습니다. */
 .filter-chip img,
 .filter-dot {
-  width: 46px;
-  height: 46px;
+  width: 58px;
+  height: 58px;
   border-radius: 50%;
   object-fit: cover;
   background: var(--mat);
+  box-shadow: 0 0 0 3px var(--surface), 0 8px 12px -6px rgba(18, 58, 92, 0.5);
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
 }
 
-/* 고른 보정은 테두리가 아니라 채움 — 멀리서도 보여야 합니다. */
-.filter-chip.selected {
-  border-color: var(--ink);
+.filter-chip:active:not(:disabled) img {
+  transform: scale(0.94);
+}
+
+.filter-name {
+  padding: 3px 10px;
+  border-radius: 999px;
+  line-height: 1.35;
+}
+
+/* 고른 필터는 남색 테 + 남색으로 채운 이름표 — 테두리만으로는 멀리서 안 보여, 채움을 함께 씁니다. */
+.filter-chip.selected img {
+  box-shadow: 0 0 0 3px var(--surface), 0 0 0 6px var(--ink);
+}
+
+.filter-chip.selected .filter-name {
   background: var(--ink);
   color: #fff;
-}
-
-.filter-chip.selected img {
-  box-shadow: 0 0 0 2px #fff;
 }
 
 /* 찍기 — 이 화면의 유일한 버튼. 촬영 중엔 글자가 곧 진행 표시입니다. */
 .shoot {
   justify-content: center;
-  min-height: 76px;
-  font-size: 24px;
+  min-height: 82px;
+  margin-top: 4px;
+  font-size: 25px;
+  box-shadow: inset 0 -5px 0 rgba(154, 79, 0, 0.2), 0 20px 30px -18px rgba(240, 138, 0, 0.95);
 }
 
 .shoot svg {
@@ -983,6 +1308,7 @@ button:focus-visible {
   opacity: 1;
   background: var(--mat);
   color: var(--sub);
+  box-shadow: none;
 }
 
 /* ── 바꾸기 ────────────────────────────────────────────────── */
@@ -1131,8 +1457,9 @@ button:focus-visible {
 .composite {
   max-width: 100%;
   max-height: 74vh;
-  border-radius: 6px;
-  border: 1px solid var(--edge);
+  /* 방금 뽑은 인화물 — 테두리 선 대신 종이 그림자로 책상에서 띄웁니다. */
+  border-radius: 3px;
+  box-shadow: var(--paper-shadow);
   /* 완성된 인화물이 살짝 올라오며 나타납니다 — "다 됐다"는 감각. */
   animation: print-out 0.42s cubic-bezier(0.22, 1, 0.36, 1);
   transition: opacity 0.2s ease;
@@ -1184,11 +1511,16 @@ button:focus-visible {
   min-height: 44px;
   padding: 8px 16px;
   border-radius: 999px;
-  border: 1.5px solid var(--edge);
-  background: var(--surface);
+  border: 1px solid var(--hair);
+  background: rgba(255, 255, 255, 0.72);
   color: var(--ink);
   font-size: 15px;
   font-weight: 700;
+  transition: background-color 0.12s ease;
+}
+
+.pill-button:active {
+  background: var(--surface);
 }
 
 .pill-button svg {
@@ -1198,6 +1530,9 @@ button:focus-visible {
 }
 
 /* 꾸미기 시트 — 아래에서 올라와 사진을 밀어내지 않습니다. */
+/* 꾸미기 — 사진은 그대로 두고 필터·프레임·모양·문구만 바꿉니다.
+   기본은 아래에서 올라오는 시트(세로 화면). 가로 화면에서는 오른쪽에서 들어오는 옆 판이 됩니다(아래 미디어 쿼리) —
+   가로에서 아래 시트를 쓰면 바뀌는 걸 보려는 바로 그 사진의 아래 절반을 덮습니다. */
 .dress-sheet {
   position: fixed;
   left: 0;
@@ -1207,21 +1542,35 @@ button:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  /* 화면이 낮은 가로 iPad(820·768px)에서는 46vh 로 내용이 다 안 들어갑니다 — 내용 높이(약 410px)만큼은 줍니다. */
-  max-height: max(46vh, 420px);
+  /* 시트 왼쪽 여백 — 옆으로 넘기는 프레임 줄이 이 여백을 뚫고 시트 끝까지 갑니다. */
+  --sheet-l: var(--pad-x);
+  /* 세로 화면에서 사진(위쪽 44vh)을 덮지 않는 가장 큰 높이. 필터를 열세 개 다 켜도 들어갑니다. */
+  max-height: 51vh;
   overflow-y: auto;
-  padding: 14px clamp(16px, 3vw, 40px) max(18px, env(safe-area-inset-bottom, 0px));
-  border-radius: 22px 22px 0 0;
+  padding: 24px var(--pad-x) max(18px, env(safe-area-inset-bottom, 0px)) var(--sheet-l);
+  border-radius: 28px 28px 0 0;
   background: var(--surface);
-  box-shadow: 0 -12px 40px rgba(18, 58, 92, 0.18);
+  box-shadow: 0 -1px 0 var(--hair), 0 -18px 44px -8px rgba(18, 58, 92, 0.24);
   animation: sheet-up 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* 그래도 내용이 시트보다 길면 줄을 눌러 찌그러뜨리지 않고 시트 안에서 넘깁니다.
-   (옆으로 넘기는 프레임 줄은 최소 높이가 0 이라, 이게 없으면 자리가 모자랄 때 가장 먼저 납작해집니다 —
-   가로로 세운 iPad 에서 프레임 칩이 글자 높이도 안 되게 눌려 있었습니다.) */
+/* 내용이 시트보다 길면 줄을 눌러 찌그러뜨리지 않고 시트 안에서 넘깁니다.
+   (옆으로 넘기는 프레임 줄은 최소 높이가 0 이라, 이게 없으면 자리가 모자랄 때 가장 먼저 납작해집니다.) */
 .dress-sheet > * {
   flex: 0 0 auto;
+}
+
+/* 손잡이 — 아래에서 올라온 시트라는 표시. */
+.dress-sheet::before {
+  content: "";
+  position: absolute;
+  top: 9px;
+  left: 50%;
+  width: 44px;
+  height: 5px;
+  margin-left: -22px;
+  border-radius: 3px;
+  background: var(--mat);
 }
 
 @keyframes sheet-up {
@@ -1235,6 +1584,42 @@ button:focus-visible {
   }
 }
 
+@keyframes sheet-side {
+  from {
+    transform: translateX(28px);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+/* 가로 화면: 오른쪽 열(버튼들) 자리를 덮는 옆 판. 폭은 오른쪽 열(최대 400px) + 화면 여백 + 조금 —
+   왼쪽의 사진은 한 군데도 가리지 않습니다. */
+@media (orientation: landscape) and (min-width: 900px) {
+  .dress-sheet {
+    --sheet-l: 26px;
+    top: 0;
+    left: auto;
+    width: min(calc(416px + var(--pad-x)), 46vw);
+    max-height: none;
+    gap: 12px;
+    padding: 22px var(--pad-x) max(22px, env(safe-area-inset-bottom, 0px)) var(--sheet-l);
+    border-radius: 28px 0 0 28px;
+    box-shadow: -1px 0 0 var(--hair), -22px 0 48px -12px rgba(18, 58, 92, 0.28);
+    animation-name: sheet-side;
+  }
+
+  .dress-sheet::before {
+    display: none;
+  }
+
+  .dress-sheet .sheet-head {
+    align-items: flex-start;
+  }
+}
+
 .sheet-head {
   display: flex;
   align-items: center;
@@ -1242,11 +1627,17 @@ button:focus-visible {
   gap: 12px;
 }
 
-.dress-sheet h3 {
-  margin: 4px 0 0;
+.sheet-head .option-note {
   font-size: 14px;
+  text-wrap: balance;
+}
+
+.dress-sheet h3 {
+  margin: 6px 0 0;
+  font-size: 15px;
   font-weight: 800;
-  color: var(--sub);
+  letter-spacing: -0.01em;
+  color: var(--ink);
 }
 
 .chip-row {
@@ -1266,10 +1657,17 @@ button:focus-visible {
   flex: 0 0 auto;
 }
 
+/* 시트 안의 프레임 줄은 시트 양 끝까지 — 여백 안에서 잘리면 옆에 더 있다는 걸 놓칩니다. */
+.dress-sheet .chip-row {
+  margin: 0 calc(-1 * var(--pad-x)) 0 calc(-1 * var(--sheet-l));
+  padding: 4px var(--pad-x) 8px var(--sheet-l);
+  scroll-padding-inline: var(--sheet-l) var(--pad-x);
+}
+
 .sheet-row {
   display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(220px, 1fr);
-  gap: 18px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
   align-items: start;
 }
 
@@ -1367,13 +1765,16 @@ button:focus-visible {
 
 .result-actions h2 {
   margin: 0;
-  font-size: clamp(24px, 3vw, 32px);
+  font-size: clamp(28px, 3.4vw, 40px);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
 }
 
 .result-hint {
-  margin: -4px 0 6px;
-  font-size: 14px;
-  line-height: 1.6;
+  margin: -4px 0 8px;
+  font-size: 16px;
+  line-height: 1.5;
   color: var(--sub);
 }
 
@@ -1381,20 +1782,32 @@ button:focus-visible {
 .action-button {
   display: flex;
   align-items: center;
-  gap: 13px;
-  min-height: 70px;
-  padding: 15px 18px;
-  border-radius: var(--radius);
-  border: 2px solid var(--edge);
+  gap: 14px;
+  min-height: 74px;
+  padding: 14px 18px 14px 14px;
+  border-radius: 22px;
+  border: 1px solid var(--hair);
   background: var(--surface);
+  box-shadow: var(--panel-shadow);
   text-align: left;
+  transition: transform 0.1s ease, box-shadow 0.1s ease;
 }
 
+.action-button:active {
+  transform: translateY(1px);
+  box-shadow: 0 1px 2px rgba(18, 58, 92, 0.1);
+}
+
+/* 아이콘은 하늘색 동그라미 안에 — 줄마다 같은 자리에서 시작해 글이 한 줄로 맞습니다. */
 .action-button svg {
-  width: 24px;
-  height: 24px;
+  box-sizing: border-box;
+  width: 46px;
+  height: 46px;
+  padding: 11px;
+  border-radius: 50%;
+  background: var(--paper);
   flex: 0 0 auto;
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 
 .action-button span {
@@ -1412,18 +1825,29 @@ button:focus-visible {
   color: var(--sub);
 }
 
+/* 가장 큰 하나 — 시작 화면의 누름 버튼과 같은 두께·그림자. */
 .action-button.hero-action {
-  min-height: 108px;
-  padding: 22px 26px;
+  min-height: 112px;
+  padding: 22px 26px 26px 22px;
   gap: 16px;
+  border: 0;
+  border-radius: 28px;
   background: var(--accent);
-  border-color: var(--accent);
   color: var(--on-accent);
+  box-shadow: inset 0 -6px 0 rgba(154, 79, 0, 0.2), 0 24px 34px -22px rgba(240, 138, 0, 0.95);
+}
+
+.action-button.hero-action:active {
+  transform: translateY(4px);
+  background: var(--accent-deep);
+  box-shadow: inset 0 -2px 0 rgba(154, 79, 0, 0.2), 0 10px 16px -10px rgba(240, 138, 0, 0.9);
 }
 
 .action-button.hero-action svg {
-  width: 34px;
-  height: 34px;
+  width: 58px;
+  height: 58px;
+  padding: 13px;
+  background: rgba(255, 255, 255, 0.32);
 }
 
 .action-button.hero-action strong {
@@ -1634,12 +2058,57 @@ button:focus-visible {
     aspect-ratio: 3 / 4;
   }
 
-  .shape-list {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  /* 세로: 사진 석 장이 위, 제목과 버튼이 아래 가운데 — 버튼이 손 닿기 쉬운 아래쪽에 옵니다. */
+  .start {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    justify-items: center;
+    gap: 3vh;
+    padding: 2vh 0 7vh;
+    text-align: center;
   }
 
-  .shape-card {
-    min-height: 300px;
+  .start-copy {
+    order: 2;
+    align-items: center;
+  }
+
+  .start-samples {
+    order: 1;
+    width: 100%;
+    min-height: 0;
+  }
+
+  .start-samples img {
+    max-width: 38%;
+    max-height: 84%;
+  }
+
+  .start-samples.wide img {
+    max-width: 66%;
+    max-height: 40%;
+  }
+
+  .start .brand-tagline {
+    margin-left: 0;
+  }
+
+  /* 세로: 종이 넉 장을 두 줄로. 칸이 넓어진 만큼 종이도 크게.
+     높이 쪽 한계는 "두 줄(종이 6인치 + 글) + 머리말"이 화면에 들어오는 크기 — 화면 높이에서 고정 몫 500px 을 뺀 나머지를 12인치로 나눕니다. */
+  .shape-list {
+    --inch: min(6.8vw, calc((100vh - 500px) / 12));
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    justify-items: center;
+    gap: 10px 6px;
+  }
+
+  .frame-scroll {
+    --print-h: min(48vh, 520px);
+  }
+
+  .frame-scroll.wide {
+    --print-h: min(30vh, 330px);
   }
 
   /* 세로: 무대가 위, 조작이 아래. 무대가 남는 높이를 받습니다. */
@@ -1683,12 +2152,21 @@ button:focus-visible {
   .result-actions .idle-note {
     grid-column: 1 / -1;
   }
-
-  .sheet-row {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
+
+/* 주소창이 있는 사파리 탭에서는 100vh 가 보이는 높이보다 큽니다 — 보이는 높이(dvh)를 아는 브라우저에선 그걸로 잽니다. */
+@supports (height: 100dvh) {
+  .shape-list {
+    --inch: min(4vw, 7.4dvh);
+  }
+
+  @media (orientation: portrait) {
+    .shape-list {
+      --inch: min(6.8vw, calc((100dvh - 500px) / 12));
+    }
+  }
+}
 
 /* ── 인쇄 ──────────────────────────────────────────────────── */
 /* 용지 크기(@page size)와 .print-image 의 인치 크기는 레이아웃마다 달라

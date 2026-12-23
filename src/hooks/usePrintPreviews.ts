@@ -10,7 +10,11 @@ import { composePrint, makeSampleShots } from "../lib/compose";
  * 앱 화면 색이 프레임을 따라가지 않는 구조라 이 그림이 유일한 단서인데,
  * 근사치를 쓰면 장식을 손볼 때마다 고를 때 본 것과 인화물이 어긋나기 때문입니다.
  */
-const PREVIEW_SCALE = 0.22;
+// 고르는 화면의 주인공이 이 그림이라 선명해야 합니다. 프레임 화면에서 한 장이 화면 높이의 절반쯤(세로로 세우면
+// 약 520px)이고 iPad 는 화소가 두 배라, 0.22 배(264×396)로는 두 배 넘게 늘려 그려 흐릿했습니다.
+// 0.5 배(600×900)로 열일곱 장을 다 그리는 데 맥의 사파리 엔진에서 0.1초쯤(0.22 배일 때 0.06초), 한 장에 100KB 남짓입니다.
+// iPad 는 이보다 느리겠지만 한 장씩 그려 채워 넣으므로 화면이 멈추지는 않습니다.
+const PREVIEW_SCALE = 0.5;
 
 // 샘플 사진은 (장수, 비율) 조합마다 한 번만 만들어 재사용합니다.
 const sampleCache = new Map<string, string[]>();
@@ -33,7 +37,8 @@ export const framePreviewKey = (key: string) => `F:${key}`;
  * 기억해 둔 것은 프레임 화면이 뜨는 순간 한꺼번에 채워지고, 처음 보는 조합만 새로 그립니다.
  */
 const previewCache = new Map<string, string>();
-const PREVIEW_CACHE_LIMIT = 240;
+// 프레임 열일곱 × 모양 넷 = 68장이 한 벌. 두 벌 남짓(약 15MB)까지만 들고 있습니다.
+const PREVIEW_CACHE_LIMIT = 150;
 const remember = (key: string, url: string) => {
   previewCache.set(key, url);
   // 문구를 바꿀 때마다 새 조합이 쌓이므로 오래된 것부터 버립니다(Map 은 넣은 순서를 지킵니다).

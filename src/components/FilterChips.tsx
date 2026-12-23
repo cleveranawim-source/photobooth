@@ -33,7 +33,7 @@ export function FilterChips({ filters, value, disabled = false, onChange, label 
           ) : (
             <span className="filter-dot" aria-hidden="true" />
           )}
-          {item.name}
+          <span className="filter-name">{item.name}</span>
         </button>
       ))}
     </div>

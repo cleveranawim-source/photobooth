@@ -91,43 +91,54 @@ export function FrameSwatch({ frame }: { frame: Frame }) {
 }
 
 /**
- * 레이아웃 고르기용 실루엣 — 사진 칸이 어떻게 놓이는지만 보여줍니다.
+ * 레이아웃 고르기용 빈 인화지 — 사진 칸이 어떻게 놓이는지만 보여줍니다.
  * 합성 썸네일은 프레임 색·장식까지 섞여 있어 "모양"을 고르는 자리에서는 오히려 읽기 어려웠습니다.
- * 색은 currentColor 라 카드 상태(선택/비선택)를 그대로 따릅니다.
+ *
+ * 종이 자체(흰 바탕·그림자)는 CSS 가 그립니다(.layout-shape) — 여기서는 사진 칸과 자르는 선만.
+ * 크기는 용지 인치 × 화면 배율(--inch)이라, 4×6 을 세운 종이와 눕힌 종이가 같은 배율로 놓입니다.
+ * 자르는 선 끝의 가위는 "여기를 잘라 둘이 나눠 갖는다"는 뜻입니다.
  */
 export function LayoutShape({ layout }: { layout: Layout }) {
   const width = layout.paper.w * 300;
   const height = layout.paper.h * 300;
+  const vertical = layout.cut === "vertical";
   return (
-    <svg className="layout-shape" viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
-      <rect x="6" y="6" width={width - 12} height={height - 12} rx="18" fill="none" stroke="currentColor" strokeWidth="14" />
+    <svg
+      className="layout-shape"
+      viewBox={`0 0 ${width} ${height}`}
+      style={{ ["--pw" as string]: layout.paper.w, ["--ph" as string]: layout.paper.h }}
+      aria-hidden="true"
+    >
       {layout.tiles.map((tile, tileIndex) => (
         <g key={tileIndex} transform={`translate(${tile.x} ${tile.y})`}>
           {layout.cells.map((cell, cellIndex) => (
             <rect
               key={cellIndex}
+              className="shape-cell"
               x={cell.x}
               y={cell.y}
               width={cell.w}
               height={cell.h}
-              rx="14"
-              fill="currentColor"
-              opacity="0.28"
+              rx="12"
             />
           ))}
         </g>
       ))}
       {layout.cut && layout.tiles.length > 1 && (
-        <line
-          x1={layout.cut === "vertical" ? width / 2 : 40}
-          y1={layout.cut === "vertical" ? 40 : height / 2}
-          x2={layout.cut === "vertical" ? width / 2 : width - 40}
-          y2={layout.cut === "vertical" ? height - 40 : height / 2}
-          stroke="currentColor"
-          strokeWidth="10"
-          strokeDasharray="36 28"
-          opacity="0.6"
-        />
+        <g className="shape-cut">
+          <line
+            x1={vertical ? width / 2 : 150}
+            y1={vertical ? 150 : height / 2}
+            x2={vertical ? width / 2 : width - 36}
+            y2={vertical ? height - 36 : height / 2}
+          />
+          {/* 가위 — 손잡이 고리 둘과 날 둘. 선이 시작하는 쪽 가장자리에, 날이 선을 향하게 둡니다. */}
+          <g transform={vertical ? `translate(${width / 2} 78)` : `translate(78 ${height / 2}) rotate(-90)`}>
+            <circle cx="-22" cy="-26" r="19" />
+            <circle cx="22" cy="-26" r="19" />
+            <path d="M-11 -11 L16 44 M11 -11 L-16 44" />
+          </g>
+        </g>
       )}
     </svg>
   );

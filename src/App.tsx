@@ -198,11 +198,8 @@ export default function App() {
     caption,
     enabled: phase === "start" || phase === "shape" || phase === "frame",
   });
-  // 시작 화면의 "이런 게 나와요" — 앞의 세 프레임.
-  const samples = orderedFrames
-    .slice(0, 3)
-    .map((item) => previews[framePreviewKey(item.key)])
-    .filter((src): src is string => !!src);
+  // 시작 화면의 "이런 게 나와요" — 앞의 세 프레임. 자리마다 한 칸(아직 못 만든 칸은 null).
+  const samples = orderedFrames.slice(0, 3).map((item) => previews[framePreviewKey(item.key)] ?? null);
 
   // 인쇄 용지 크기는 레이아웃마다 달라 @page 를 동적으로 갈아 끼웁니다.
   useEffect(() => {
@@ -407,6 +404,14 @@ export default function App() {
     setFrameKey(key);
     void startCamera();
   };
+
+  // 상단 가운데 진행 표시에 올릴 단계 이름 — 하나뿐이라 건너뛰는 단계는 뺍니다.
+  const stepNames = useMemo(
+    () => [layouts.length > 1 ? "모양" : null, orderedFrames.length > 1 ? "프레임" : null, "촬영"].filter(
+      (name): name is string => name !== null,
+    ),
+    [layouts.length, orderedFrames.length],
+  );
 
   // 상단 왼쪽 되돌아가기 — 어디로 가는지가 곧 이름입니다. 하나뿐이라 건너뛴 단계로는 안 돌아갑니다.
   const back = (() => {
@@ -741,7 +746,10 @@ export default function App() {
           <button className="ghost-button" onClick={back.go} disabled={shooting}>
             <Icon name="back" /> {back.label}
           </button>
-          <StepDots current={phase === "shape" ? 1 : phase === "frame" ? 2 : 3} />
+          <StepDots
+            steps={stepNames}
+            current={stepNames.indexOf(phase === "shape" ? "모양" : phase === "frame" ? "프레임" : "촬영") + 1}
+          />
           <span />
         </header>
       )}
@@ -763,6 +771,7 @@ export default function App() {
           title={settings.title}
           tagline={settings.tagline}
           samples={samples}
+          wide={layout.paper.w > layout.paper.h}
           error={error}
           busy={starting}
           onStart={goShape}
